@@ -1,5 +1,23 @@
 package com.alaseelpro.amani
 
+import android.Manifest
+import android.graphics.Bitmap
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.alaseelpro.amani.printer.EscPosBluetoothPrinter
+import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
+import com.alaseelpro.amani.printer.ReceiptData
+import com.alaseelpro.amani.printer.ReceiptLine
+import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -43,6 +61,7 @@ private fun posMoney(value: Double) = "${posMoneyFormat.format(value)} ر.س"
 fun ManualPosScreen(viewModel: PosViewModel) {
     val customers by viewModel.allCustomers.collectAsState()
     val products by viewModel.products.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
     var customerMenuExpanded by remember { mutableStateOf(false) }
     var showNewCustomerDialog by remember { mutableStateOf(false) }
@@ -58,6 +77,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     var allowCreditOverride by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var receiptPreview by remember { mutableStateOf<Bitmap?>(null) }
 
     val selectedCustomer = customers.firstOrNull { it.customerId == selectedCustomerId }
     val subtotal = cart.sumOf { it.lineTotal }
@@ -274,6 +294,26 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                             saving = false
                             result.fold(
                                 onSuccess = { invoice ->
+                                    val receiptLines = cart.map { line ->
+                                        ReceiptLine(line.name, line.quantity, line.unitPrice, line.lineTotal)
+                                    }
+                                    receiptPreview = ReceiptBitmapRenderer.render(ReceiptData(
+                                        storeName = settings?.storeName.orEmpty().ifBlank { "أرجوان الخير" },
+                                        storePhone = settings?.storePhone.orEmpty(),
+                                        invoiceNumber = invoice.invoiceNumber,
+                                        pointCode = invoice.pointCode,
+                                        customerName = invoice.customerName,
+                                        customerPhone = invoice.customerPhone,
+                                        paymentMethod = invoice.paymentMethod,
+                                        createdAt = invoice.createdAt,
+                                        items = receiptLines,
+                                        discount = invoice.discount,
+                                        subtotal = invoice.subtotal,
+                                        total = invoice.total,
+                                        footerText = settings?.footerText.orEmpty(),
+                                        qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
+                                        paperWidthMm = settings?.paperWidthMm ?: 58
+                                    ))
                                     feedback = "تم حفظ الفاتورة ${invoice.invoiceNumber} بنجاح"
                                     cart.clear()
                                     discountText = "0"
@@ -322,6 +362,17 @@ fun ManualPosScreen(viewModel: PosViewModel) {
             title = { Text("البيع اليدوي") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { feedback = null }) { Text("حسناً") } }
+        )
+    }
+
+    receiptPreview?.let { bitmap ->
+        ReceiptPreviewDialog(
+            bitmap = bitmap,
+            printerMac = settings?.printerMac,
+            onDismiss = {
+                receiptPreview = null
+                bitmap.recycle()
+            }
         )
     }
 }
@@ -398,5 +449,77 @@ private fun NewCustomerInlineDialog(
             }) { Text("حفظ واختيار العميل") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+
+@Composable
+private fun ReceiptPreviewDialog(
+    bitmap: Bitmap,
+    printerMac: String?,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var printMessage by remember { mutableStateOf<String?>(null) }
+    var printing by remember { mutableStateOf(false) }
+
+    fun sendToPrinter() {
+        val mac = printerMac?.takeIf { it.isNotBlank() }
+        if (mac == null) {
+            printMessage = "لم يتم تحديد طابعة افتراضية. اخترها من شاشة الطابعة والإعدادات."
+            return
+        }
+        printing = true
+        scope.launch {
+            runCatching { EscPosBluetoothPrinter.print(context, mac, bitmap) }
+                .onSuccess { printMessage = "تم إرسال الإيصال إلى الطابعة" }
+                .onFailure { printMessage = it.message ?: "تعذرت الطباعة" }
+            printing = false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) sendToPrinter()
+        else printMessage = "يجب منح صلاحيات البلوتوث لإتمام الطباعة"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("معاينة الإيصال") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "معاينة فاتورة حرارية",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                printMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !printing,
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        !EscPosBluetoothPrinter.hasRuntimePermissions(context)
+                    ) {
+                        permissionLauncher.launch(arrayOf(
+                            Manifest.permission.BLUETOOTH_CONNECT,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        ))
+                    } else sendToPrinter()
+                }
+            ) {
+                if (printing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("طباعة بلوتوث")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
     )
 }
