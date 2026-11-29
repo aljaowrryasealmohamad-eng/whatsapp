@@ -69,18 +69,7 @@ private fun ArjwanAlkhairApp() {
                     when (selectedTab) {
                         0 -> ManualPosScreen(posViewModel)
                         1 -> CustomerAccountsScreen(posViewModel)
-                        2 -> Column(
-                            Modifier.fillMaxSize().padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Text("أرجوان الخير", style = MaterialTheme.typography.headlineMedium)
-                            Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                if (selectedTab == 2) "الفواتير المحفوظة على الجهاز" else "إعدادات الطابعة الحرارية",
-                                Modifier.padding(top = 12.dp)
-                            )
-                        }
+                        2 -> LocalInvoiceHistoryScreen(posViewModel)
                         3 -> PrinterSettingsScreen(posViewModel)
                     }
                 }
