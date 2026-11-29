@@ -35,6 +35,10 @@ import androidx.core.content.ContextCompat
 
 @Composable
 fun PrinterSettingsScreen(viewModel: PosViewModel) {
+    if (BuildConfig.IS_BRANCH_APP) {
+        BranchPrinterSettingsScreen(viewModel)
+        return
+    }
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val scope = rememberCoroutineScope()
