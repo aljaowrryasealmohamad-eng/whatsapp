@@ -202,8 +202,15 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                                     runCatching { viewModel.getProductByBarcode(code) }
                                         .onSuccess { product ->
                                             if (product == null) { pendingBarcode = code; feedback = "الباركود غير مسجل في المخزون" }
-                                            else if (product.stockQty <= 0) feedback = "الصنف ${product.name} غير متوفر حالياً في المخزون"
-                                            else { cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId)); feedback = "تمت إضافة ${product.name} (المتبقي: ${product.stockQty - 1})" }
+                                            else {
+                                                val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+                                                val available = product.stockQty - reserved
+                                                if (available <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+                                                else {
+                                                    cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
+                                                    feedback = "تمت إضافة ${product.name} (المتبقي: ${available - 1})"
+                                                }
+                                            }
                                         }
                                         .onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
                                 }
@@ -223,7 +230,9 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                     ) {
                         items(products, key = { it.productId }) { product ->
                             SavedProductTile(product) {
-                                cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
+                                val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+                                if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+                                else cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
                             }
                         }
                     }
