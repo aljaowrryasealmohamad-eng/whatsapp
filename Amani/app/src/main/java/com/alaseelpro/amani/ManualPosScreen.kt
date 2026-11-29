@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.alaseelpro.amani.printer.EscPosBluetoothPrinter
+import com.alaseelpro.amani.printer.EscPosWifiPrinter
 import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
 import com.alaseelpro.amani.printer.ReceiptData
 import com.alaseelpro.amani.printer.ReceiptLine
@@ -365,6 +366,9 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         ReceiptPreviewDialog(
             bitmap = bitmap,
             printerMac = settings?.printerMac,
+            printerType = settings?.printerType ?: "BLUETOOTH",
+            printerIp = settings?.printerIp.orEmpty(),
+            printerPort = settings?.printerPort ?: 9100,
             onDismiss = {
                 receiptPreview = null
             }
@@ -452,6 +456,9 @@ private fun NewCustomerInlineDialog(
 fun ReceiptPreviewDialog(
     bitmap: Bitmap,
     printerMac: String?,
+    printerType: String = "BLUETOOTH",
+    printerIp: String = "",
+    printerPort: Int = 9100,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -460,11 +467,22 @@ fun ReceiptPreviewDialog(
     var printing by remember { mutableStateOf(false) }
 
     fun sendToPrinter() {
-        val mac = printerMac?.takeIf { it.isNotBlank() }
-        if (mac == null) {
-            printMessage = "لم يتم تحديد طابعة افتراضية. اخترها من شاشة الطابعة والإعدادات."
+        if (printerType == "WIFI") {
+            if (printerIp.isBlank() || printerPort !in 1..65535) {
+                printMessage = "أدخل عنوان IP ومنفذ الطابعة من الإعدادات."
+                return
+            }
+            printing = true
+            scope.launch {
+                EscPosWifiPrinter(context).printBitmap(printerIp, printerPort, bitmap)
+                    .onSuccess { printMessage = "تم إرسال الإيصال إلى طابعة الشبكة" }
+                    .onFailure { printMessage = it.message ?: "تعذرت الطباعة" }
+                printing = false
+            }
             return
         }
+        val mac = printerMac?.takeIf { it.isNotBlank() }
+        if (mac == null) { printMessage = "لم يتم تحديد طابعة بلوتوث افتراضية."; return }
         printing = true
         scope.launch {
             runCatching { EscPosBluetoothPrinter.print(context, mac, bitmap) }
@@ -501,7 +519,7 @@ fun ReceiptPreviewDialog(
             Button(
                 enabled = !printing,
                 onClick = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    if (printerType == "BLUETOOTH" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         !EscPosBluetoothPrinter.hasRuntimePermissions(context)
                     ) {
                         permissionLauncher.launch(arrayOf(
@@ -512,7 +530,7 @@ fun ReceiptPreviewDialog(
                 }
             ) {
                 if (printing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text("طباعة بلوتوث")
+                else Text(if (printerType == "WIFI") "طباعة عبر الشبكة" else "طباعة بلوتوث")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !printing) { Text("إغلاق") } }

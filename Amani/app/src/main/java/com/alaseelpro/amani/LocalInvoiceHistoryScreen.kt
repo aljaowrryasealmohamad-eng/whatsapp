@@ -42,6 +42,7 @@ import com.alaseelpro.amani.data.local.InvoiceEntity
 import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
 import com.alaseelpro.amani.printer.ReceiptData
 import com.alaseelpro.amani.printer.ReceiptLine
+import com.alaseelpro.amani.printer.EscPosWifiPrinter
 import com.alaseelpro.amani.util.WhatsAppHelper
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -163,6 +164,9 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
         ReceiptPreviewDialog(
             bitmap = bitmap,
             printerMac = settings?.printerMac,
+            printerType = settings?.printerType ?: "BLUETOOTH",
+            printerIp = settings?.printerIp.orEmpty(),
+            printerPort = settings?.printerPort ?: 9100,
             onDismiss = { preview = null }
         )
     }
