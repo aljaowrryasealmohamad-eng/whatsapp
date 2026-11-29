@@ -45,7 +45,7 @@ object EscPosRasterEncoder {
                     if (x < bitmap.width) {
                         val px = row[x]
                         val lum = (Color.red(px) * 299 + Color.green(px) * 587 + Color.blue(px) * 114) / 1000
-                        if (lum < 160) packed = packed or (1 shl (7 - bit))
+                        if (lum < 205) packed = packed or (1 shl (7 - bit))
                     }
                 }
                 out.write(packed)

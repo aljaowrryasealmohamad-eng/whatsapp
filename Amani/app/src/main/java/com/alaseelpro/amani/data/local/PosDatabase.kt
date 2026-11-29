@@ -10,7 +10,7 @@ import java.util.UUID
 
 @Database(
     entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -45,11 +45,18 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ProductEntity ADD COLUMN stockQty INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ProductEntity ADD COLUMN minStockAlert INTEGER NOT NULL DEFAULT 5")
+            }
+        }
+
         @Volatile private var INSTANCE: PosDatabase? = null
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -61,7 +68,7 @@ abstract class PosDatabase : RoomDatabase() {
         private fun seedInitialData(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
             listOf(Triple("ماء", "628100000001", 1.0), Triple("قهوة", "628100000002", 8.0), Triple("دفتر", "628100000003", 5.0)).forEach { (name, barcode, price) ->
-                db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt) VALUES (?, ?, ?, ?, ?, ?)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
+                db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt, stockQty, minStockAlert) VALUES (?, ?, ?, ?, ?, ?, 0, 5)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
             }
             listOf(Triple("عميل نقدي تجريبي", null, 0.0), Triple("عميل آجل تجريبي", "0500000000", 1000.0)).forEach { (name, phone, limit) ->
                 db.execSQL("INSERT INTO CustomerEntity (customerId, name, phone, creditLimit, balance, updatedAt) VALUES (?, ?, ?, ?, ?, ?)", arrayOf(UUID.randomUUID().toString(), name, phone, limit, 0.0, now))

@@ -10,7 +10,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 
 
-data class InvoiceLineInput(val name: String, val quantity: Double, val unitPrice: Double)
+data class InvoiceLineInput(val name: String, val quantity: Double, val unitPrice: Double, val productId: String? = null)
 
 data class CustomerSummary(val totalReceivables: Double, val customerCount: Int, val creditLimitReachedCount: Int)
 
@@ -133,6 +133,24 @@ abstract class PosDao {
     @Query("SELECT * FROM ProductEntity WHERE isActive = 1 AND (:query = '' OR name LIKE '%' || :query || '%' OR COALESCE(barcode, '') LIKE '%' || :query || '%') ORDER BY name COLLATE NOCASE")
     abstract fun observeProducts(query: String): Flow<List<ProductEntity>>
 
+    @Query("SELECT * FROM ProductEntity WHERE isActive = 1 ORDER BY name COLLATE NOCASE")
+    abstract fun observeInventoryProducts(): Flow<List<ProductEntity>>
+
+    @Query("SELECT * FROM ProductEntity WHERE barcode = :barcode AND isActive = 1 LIMIT 1")
+    abstract suspend fun getProductByBarcode(barcode: String): ProductEntity?
+
+    @Query("SELECT * FROM ProductEntity WHERE productId = :productId AND isActive = 1 LIMIT 1")
+    abstract suspend fun getProductById(productId: String): ProductEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertProduct(product: ProductEntity)
+
+    @Query("UPDATE ProductEntity SET isActive = 0, updatedAt = :updatedAt WHERE productId = :productId")
+    abstract suspend fun deleteProduct(productId: String, updatedAt: Long = System.currentTimeMillis()): Int
+
+    @Query("UPDATE ProductEntity SET stockQty = stockQty + :delta, updatedAt = :updatedAt WHERE productId = :productId AND isActive = 1 AND stockQty + :delta >= 0")
+    abstract suspend fun adjustProductStock(productId: String, delta: Int, updatedAt: Long = System.currentTimeMillis()): Int
+
     @Transaction
     open suspend fun commitInvoiceAtomically(
         customerId: String,
@@ -230,6 +248,12 @@ abstract class PosDao {
             createdAt = now
         )
 
+        lines.filter { it.productId != null }.forEach { line ->
+            require(line.quantity % 1.0 == 0.0) { "كمية الصنف المسجل في المخزون يجب أن تكون عدداً صحيحاً" }
+            check(adjustProductStock(line.productId!!, -line.quantity.toInt(), now) == 1) {
+                "المخزون غير كافٍ للصنف: ${line.name} أو أن الصنف لم يعد متاحاً"
+            }
+        }
         insertInvoice(invoice)
         insertInvoiceItems(invoiceItems)
         if (balanceDelta > 0.0) {

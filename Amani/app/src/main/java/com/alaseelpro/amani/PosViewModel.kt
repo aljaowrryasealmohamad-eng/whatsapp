@@ -33,6 +33,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<LocalSettingsEntity?> = dao.observeSettings()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val inventoryProducts: StateFlow<List<ProductEntity>> = dao.observeInventoryProducts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val products: StateFlow<List<ProductEntity>> = productSearchQuery
         .flatMapLatest { dao.observeProducts(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -51,6 +54,20 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             }.also(onResult)
         }
     }
+
+    fun saveProduct(product: ProductEntity, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { runCatching { dao.upsertProduct(product.copy(name = product.name.trim(), barcode = product.barcode?.trim()?.takeIf { it.isNotEmpty() }, updatedAt = System.currentTimeMillis())) }.also(onResult) }
+    }
+
+    fun adjustStock(productId: String, delta: Int, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { runCatching { check(dao.adjustProductStock(productId, delta) == 1) { "تعذر تحديث الكمية؛ تحقق من الصنف والكمية" } }.also(onResult) }
+    }
+
+    fun deleteProduct(productId: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { runCatching { check(dao.deleteProduct(productId) == 1) { "الصنف غير موجود" } }.also(onResult) }
+    }
+
+    suspend fun getProductByBarcode(barcode: String): ProductEntity? = dao.getProductByBarcode(barcode)
 
     fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
     fun setProductSearchQuery(value: String) { productSearchQuery.value = value.trim() }
