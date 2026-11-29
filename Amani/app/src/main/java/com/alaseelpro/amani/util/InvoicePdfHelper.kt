@@ -69,17 +69,17 @@ object InvoicePdfHelper {
         val name = source.name
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AmaniInvoices")
-                put(MediaStore.Downloads.IS_PENDING, 1)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AmaniInvoices")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("تعذر إنشاء ملف في مجلد التنزيلات")
             try {
                 resolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
                     ?: error("تعذر فتح ملف التنزيلات")
-                val completed = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                val completed = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, completed, null, null)
             } catch (error: Exception) {
                 resolver.delete(uri, null, null)
