@@ -54,7 +54,7 @@ class HttpRelayTransport(
                 "receiverPointCode" to receiverPointCode
             )
         )
-        if (res.get("ok")?.asBoolean != true) return emptyList()
+        check(res.get("ok")?.asBoolean == true) { res.get("error")?.asString ?: "Direct sync pull was rejected" }
         val listType = object : TypeToken<List<EncryptedEnvelope>>() {}.type
         return gson.fromJson<List<EncryptedEnvelope>>(res.get("envelopes"), listType) ?: emptyList()
     }

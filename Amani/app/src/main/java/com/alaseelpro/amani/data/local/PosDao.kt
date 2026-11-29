@@ -79,8 +79,18 @@ abstract class PosDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertRemoteLedger(entry: CustomerLedgerEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    abstract suspend fun upsertRemoteCustomer(customer: CustomerEntity)
+    @Transaction
+    open suspend fun upsertRemoteCustomer(customer: CustomerEntity) {
+        val existing = findCustomer(customer.customerId)
+        if (existing == null) insertCustomer(customer)
+        else check(updateCustomer(existing.copy(
+            name = customer.name,
+            phone = customer.phone,
+            creditLimit = customer.creditLimit,
+            balance = customer.balance,
+            updatedAt = customer.updatedAt
+        )) == 1) { "تعذر تحديث بيانات العميل من النقطة الرئيسية" }
+    }
 
     @Query("SELECT COALESCE(SUM(total), 0.0) FROM InvoiceEntity WHERE pointCode = :pointCode")
     abstract fun observeBranchSalesTotal(pointCode: String): Flow<Double>

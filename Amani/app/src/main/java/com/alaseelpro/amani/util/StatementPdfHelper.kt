@@ -117,7 +117,7 @@ object StatementPdfHelper {
 
         fun drawRight(text: String, edge: Float, baseline: Float, source: Paint = regular, maxWidth: Float = 1000f) {
             var value = text
-            while (value.isNotEmpty() && source.measureText(value) > maxWidth) value = value.drop(1)
+            while (value.isNotEmpty() && source.measureText(value) > maxWidth) value = value.dropLast(1)
             canvas?.drawText(value, edge, baseline, Paint(source).apply { textAlign = Paint.Align.RIGHT })
         }
         fun drawCenter(text: String, center: Float, baseline: Float, source: Paint = regular) {

@@ -1,9 +1,11 @@
 package com.alaseelpro.amani
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -13,9 +15,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.asImageBitmap
 import com.alaseelpro.amani.printer.*
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import com.alaseelpro.amani.data.local.BranchEntity
+import com.alaseelpro.amani.data.local.LocalSettingsEntity
+import com.alaseelpro.amani.data.local.QrCodeGenerator
+import com.alaseelpro.amani.sync.channel.AesGcmCrypto
+import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
+import com.alaseelpro.amani.sync.direct.getDeviceIpv4Addresses
+import com.alaseelpro.amani.sync.direct.MainPointSyncService
+import com.alaseelpro.amani.sync.EncryptedSyncWorker
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import androidx.core.content.ContextCompat
 
 @Composable
 fun PrinterSettingsScreen(viewModel: PosViewModel) {
@@ -158,7 +174,206 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                     busy = false
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("طباعة تجريبية") }
+            DirectSyncSettingsCard(viewModel, current)
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         }
+    }
+}
+
+@Composable
+private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettingsEntity) {
+    val context = LocalContext.current
+    LaunchedEffect(current.directServerEnabled, current.isMainPoint) { if (current.isMainPoint && current.directServerEnabled) MainPointSyncService.start(context) }
+    val branches by viewModel.observeBranches().collectAsState(initial = emptyList())
+    val ips = remember { getDeviceIpv4Addresses() }
+    var endpoint by remember(current.id) {
+        mutableStateOf(current.transportEndpoint.ifBlank { ips.firstOrNull()?.let { "http://" + it + ":8765" }.orEmpty() })
+    }
+    var branchName by remember { mutableStateOf("") }
+    var pairingQr by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val updated = current.copy(directServerEnabled = true, transportEndpoint = endpoint.trim())
+        viewModel.saveLocalSettings(updated) { result ->
+            result.onSuccess {
+                MainPointSyncService.start(context)
+                message = if (granted || Build.VERSION.SDK_INT < 33) "تم تشغيل خادم الاستقبال على المنفذ 8765"
+                    else "تم تشغيل الخادم؛ إذن الإشعارات مرفوض وقد لا يظهر الإشعار في درج الإشعارات"
+            }.onFailure { message = it.message }
+        }
+    }
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("إدارة الفروع والقناة المشفّرة المباشرة", style = MaterialTheme.typography.titleMedium)
+            if (current.isMainPoint) {
+                Text("عناوين IPv4 المتاحة: " + (ips.joinToString("  •  ").ifBlank { "لم يتم اكتشاف عنوان شبكة حالياً" }),
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("عنوان الاتصال المباشر للهاتف الرئيسي") },
+                    placeholder = { Text("http://192.168.1.10:8765 أو http://100.x.x.x:8765") },
+                    singleLine = true
+                )
+                OutlinedButton(onClick = {
+                    if (!endpoint.trim().startsWith("http://") || !endpoint.trim().contains(":8765")) {
+                        message = "أدخل عنواناً مباشراً صحيحاً ينتهي بالمنفذ 8765"
+                    } else viewModel.saveLocalSettings(current.copy(transportEndpoint = endpoint.trim())) {
+                        it.onSuccess { message = "تم حفظ عنوان الاتصال" }.onFailure { message = it.message }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("حفظ عنوان الاتصال") }
+
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("تفعيل استقبال الفروع (القناة المباشرة)", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(if (current.directServerEnabled) "الخادم مفعّل" else "الخادم متوقف", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = current.directServerEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                if (current.channelId.isBlank() || current.channelMasterKey.isBlank() || current.transportToken.isBlank()) {
+                                    message = "أنشئ قناة مشفّرة أولاً"
+                                } else if (!endpoint.trim().startsWith("http://") || !endpoint.trim().contains(":8765")) {
+                                    message = "أدخل عنوان اتصال صحيحاً أولاً"
+                                } else if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.saveLocalSettings(current.copy(directServerEnabled = true, transportEndpoint = endpoint.trim())) { result ->
+                                        result.onSuccess { MainPointSyncService.start(context); message = "تم تشغيل القناة المباشرة" }
+                                            .onFailure { message = it.message }
+                                    }
+                                }
+                            } else {
+                                MainPointSyncService.stop(context)
+                                viewModel.saveLocalSettings(current.copy(directServerEnabled = false)) {
+                                    it.onSuccess { message = "تم إيقاف استقبال الفروع" }.onFailure { message = it.message }
+                                }
+                            }
+                        }
+                    )
+                }
+                if (current.channelId.isBlank()) {
+                    Button(onClick = {
+                        if (!endpoint.trim().startsWith("http://") || !endpoint.trim().contains(":8765")) {
+                            message = "أدخل عنوان اتصال مباشر صحيحاً قبل إنشاء القناة"
+                        } else {
+                            val next = current.copy(
+                                channelId = EncryptedChannelManager.createNewChannelId(),
+                                channelMasterKey = AesGcmCrypto.generateChannelKeyBase64(),
+                                transportToken = EncryptedChannelManager.generateTransportToken(),
+                                transportEndpoint = endpoint.trim()
+                            )
+                            viewModel.saveLocalSettings(next) {
+                                it.onSuccess { message = "تم إنشاء قناة AES-256 جديدة وحفظها محلياً" }
+                                    .onFailure { message = it.message }
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("إنشاء قناة مشفّرة جديدة") }
+                } else {
+                    Text("القناة: " + current.channelId, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        val next = current.copy(
+                            channelId = EncryptedChannelManager.createNewChannelId(),
+                            channelMasterKey = AesGcmCrypto.generateChannelKeyBase64(),
+                            transportToken = EncryptedChannelManager.generateTransportToken(),
+                            transportEndpoint = endpoint.trim()
+                        )
+                        viewModel.saveLocalSettings(next) {
+                            it.onSuccess { message = "تم استبدال القناة؛ يجب إعادة إقران الفروع" }.onFailure { message = it.message }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("تدوير القناة وإنشاء مفتاح جديد") }
+                    OutlinedTextField(branchName, { branchName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم الفرع الجديد") }, singleLine = true)
+                    Button(enabled = !busy, onClick = {
+                        if (branchName.isBlank()) message = "أدخل اسم الفرع"
+                        else if (endpoint.isBlank() || current.channelId.isBlank()) message = "أكمل إعداد القناة والعنوان أولاً"
+                        else {
+                            val maxCode = branches.mapNotNull { it.pointCode.removePrefix("P").toIntOrNull() }.maxOrNull() ?: 1
+                            val code = "P" + (maxCode + 1).toString().padStart(2, '0')
+                            val qr = EncryptedChannelManager.createBranchPairingQr(
+                                current.channelId, code, branchName.trim(), current.channelMasterKey,
+                                endpoint.trim(), current.transportToken
+                            )
+                            viewModel.saveBranch(BranchEntity(pointCode = code, branchName = branchName.trim()))
+                            pairingQr = qr
+                            branchName = ""
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("+ إنشاء فرع جديد وعرض QR للإقران") }
+                }
+                if (branches.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text("الفروع المرتبطة", style = MaterialTheme.typography.titleSmall)
+                    branches.forEach { branch ->
+                        val sales by viewModel.observeBranchSalesTotal(branch.pointCode).collectAsState(initial = 0.0)
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(branch.pointCode + " — " + branch.branchName, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Text("إجمالي المبيعات: " + String.format(Locale.US, "%.2f ر.س", sales), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (branch.lastSyncAt > 0L) "آخر اتصال: " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("ar")).format(Date(branch.lastSyncAt))
+                                else "لم يتصل بعد",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            } else {
+                Text("هذا الجهاز مضبوط كنقطة فرعية: " + current.pointCode)
+                Button(enabled = !busy, onClick = {
+                    busy = true
+                    GmsBarcodeScanning.getClient(context).startScan()
+                        .addOnSuccessListener { result ->
+                            val config = result.rawValue?.let { EncryptedChannelManager.parsePairingQr(it) }
+                            if (config == null) {
+                                message = "رمز QR غير صالح أو لا يحتوي بيانات إقران أرجوان الخير"
+                                busy = false
+                            } else {
+                                val paired = current.copy(
+                                    pointCode = config.assignedPointCode,
+                                    isMainPoint = false,
+                                    channelId = config.channelId,
+                                    channelMasterKey = config.masterKeyBase64,
+                                    transportEndpoint = config.transportEndpoint,
+                                    transportToken = config.transportToken,
+                                    directServerEnabled = false
+                                )
+                                viewModel.saveLocalSettings(paired) { saved ->
+                                    saved.onSuccess {
+                                        EncryptedSyncWorker.schedulePeriodicSync(context)
+                                        EncryptedSyncWorker.enqueueImmediateSync(context)
+                                        message = "تم إقران الجهاز كفرع " + config.assignedPointCode + " وبدأت المزامنة المباشرة"
+                                    }.onFailure { message = it.message }
+                                    busy = false
+                                }
+                            }
+                        }
+                        .addOnFailureListener { message = it.localizedMessage ?: "تعذر قراءة رمز الإقران"; busy = false }
+                }, modifier = Modifier.fillMaxWidth()) { Text("ربط هذا الجهاز كفرع عبر مسح QR") }
+                OutlinedButton(onClick = { EncryptedSyncWorker.enqueueImmediateSync(context); message = "تم طلب المزامنة الآن" },
+                    modifier = Modifier.fillMaxWidth()) { Text("مزامنة الآن") }
+            }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+    pairingQr?.let { qr ->
+        val bitmap = remember(qr) { QrCodeGenerator.createBitmap(qr, 640).asImageBitmap() }
+        AlertDialog(
+            onDismissRequest = { pairingQr = null },
+            title = { Text("رمز إقران الفرع") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Image(bitmap, contentDescription = "رمز QR لإقران الفرع", modifier = Modifier.size(250.dp))
+                    Text("امسح الرمز من الهاتف الفرعي. يحتوي على عنوان P01 ومفتاح القناة ورمز التحقق.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { pairingQr = null }) { Text("تم") } }
+        )
     }
 }

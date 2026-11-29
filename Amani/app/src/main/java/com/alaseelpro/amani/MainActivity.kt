@@ -15,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import com.alaseelpro.amani.sync.direct.MainPointSyncService
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -30,6 +32,10 @@ private fun ArjwanAlkhairApp() {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val vm: PosViewModel = viewModel()
     val settings by vm.settings.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(settings?.isMainPoint, settings?.directServerEnabled) {
+        if (settings?.isMainPoint == true && settings?.directServerEnabled == true) MainPointSyncService.start(context)
+    }
     MaterialTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Scaffold(topBar = {

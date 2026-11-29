@@ -3,6 +3,7 @@ package com.alaseelpro.amani.sync.channel
 import android.util.Base64
 import com.google.gson.Gson
 import java.util.UUID
+import java.security.SecureRandom
 
 class EncryptedChannelManager(
     private val channelId: String,
@@ -92,5 +93,11 @@ class EncryptedChannelManager(
         }
 
         fun createNewChannelId(): String = "CH-" + UUID.randomUUID().toString().take(8).uppercase()
+
+        fun generateTransportToken(): String {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        }
     }
 }
