@@ -57,15 +57,19 @@ object ReceiptBitmapRenderer {
 
     fun render(data: ReceiptData): Bitmap {
         require(data.paperWidthMm == 58 || data.paperWidthMm == 80) { "Paper width must be 58mm or 80mm" }
-        val width = if (data.paperWidthMm == 58) 384 else 576
+        val is80 = data.paperWidthMm == 80
+        val widthPx = if (is80) 576 else 384
+        val width = widthPx
+        val scale = widthPx / 384f
+        val pad = if (is80) 36f else 24f
+        val leftX = pad.toInt()
+        val rightX = widthPx - pad.toInt()
         val estimatedHeight = 1200 + data.items.size * 125
         val working = Bitmap.createBitmap(width, estimatedHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(working)
         canvas.drawColor(WHITE)
         val center = width / 2f
-        val contentWidth = width - MARGIN * 2
-        val rightX = width - MARGIN
-        val leftX = MARGIN
+        val contentWidth = rightX - leftX
         var y = 22
 
         val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -89,9 +93,9 @@ object ReceiptBitmapRenderer {
             runCatching {
                 val logo = android.graphics.BitmapFactory.decodeFile(data.storeLogoPath)
                 if (logo != null) {
-                    val maxW = (width * 0.42f).toInt()
-                    val maxH = 112
-                    val ratio = min(maxW.toFloat() / logo.width, maxH.toFloat() / logo.height)
+                    val maxLogoW = ((widthPx - pad * 2f) * 0.68f).toInt()
+                    val maxLogoH = (124 * scale).toInt()
+                    val ratio = min(maxLogoW.toFloat() / logo.width, maxLogoH.toFloat() / logo.height)
                     val logoW = (logo.width * ratio).toInt().coerceAtLeast(1)
                     val logoH = (logo.height * ratio).toInt().coerceAtLeast(1)
                     val scaled = Bitmap.createScaledBitmap(logo, logoW, logoH, true)
@@ -102,19 +106,19 @@ object ReceiptBitmapRenderer {
                 }
             }
         }
-        y += drawBlock(canvas, data.storeName.ifBlank { "أرجوان الخير" }, MARGIN, y, contentWidth, 30f, true, Layout.Alignment.ALIGN_CENTER)
-        if (data.storeAddress.isNotBlank()) y += drawBlock(canvas, data.storeAddress, MARGIN, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_CENTER)
+        y += drawBlock(canvas, data.storeName.ifBlank { "أرجوان الخير" }, leftX, y, contentWidth, 30f, true, Layout.Alignment.ALIGN_CENTER)
+        if (data.storeAddress.isNotBlank()) y += drawBlock(canvas, data.storeAddress, leftX, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_CENTER)
 
         if (data.storePhone.isNotBlank()) {
-            y += drawBlock(canvas, "هاتف المتجر: " + data.storePhone, MARGIN, y + 2, contentWidth, 21f, false, Layout.Alignment.ALIGN_CENTER)
+            y += drawBlock(canvas, "هاتف المتجر: " + data.storePhone, leftX, y + 2, contentWidth, 21f, false, Layout.Alignment.ALIGN_CENTER)
         }
         val dateText = SimpleDateFormat("yyyy/MM/dd hh:mma", Locale.US).format(Date(data.createdAt))
         y += drawBlock(canvas, dateText, MARGIN, y + 4, contentWidth, 19f, false, Layout.Alignment.ALIGN_CENTER) + 12
 
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 12
-        y += drawBlock(canvas, "فاتورة #" + data.invoiceNumber, MARGIN, y, contentWidth, 31f, true, Layout.Alignment.ALIGN_CENTER) + 8
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
+        y += drawBlock(canvas, "فاتورة #" + data.invoiceNumber, leftX, y, contentWidth, 31f, true, Layout.Alignment.ALIGN_CENTER) + 8
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 14
 
         y += drawAlignedText(canvas, "العميل: " + data.customerName, rightX.toFloat(), y, 22f, true, Paint.Align.RIGHT)
@@ -122,7 +126,7 @@ object ReceiptBitmapRenderer {
         y += drawAlignedText(canvas, "النقطة الرئيسية: " + data.pointCode, rightX.toFloat(), y + 2, 20f, false, Paint.Align.RIGHT)
         y += drawAlignedText(canvas, "طريقة الدفع: " + paymentLabel(data.paymentMethod), rightX.toFloat(), y + 2, 20f, false, Paint.Align.RIGHT) + 12
 
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 8
         val nameW = (contentWidth * 0.42f).toInt()
         val qtyW = (contentWidth * 0.14f).toInt()
@@ -133,7 +137,7 @@ object ReceiptBitmapRenderer {
             (right - nameW) to nameW,
             (right - nameW - qtyW) to qtyW,
             (right - nameW - qtyW - priceW) to priceW,
-            MARGIN to totalW
+            leftX to totalW
         )
         val headers = listOf("الصنف", "الكمية", "السعر", "المجموع")
         headers.forEachIndexed { index, title ->
@@ -147,7 +151,7 @@ object ReceiptBitmapRenderer {
             }
         }
         y += 30
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 8
 
         data.items.forEach { item ->
@@ -166,19 +170,19 @@ object ReceiptBitmapRenderer {
             }
             y += max(28, rowHeight + 8)
         }
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 13
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
-        canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), (y + 5).toFloat(), rightX.toFloat(), (y + 5).toFloat(), solidPaint)
         y += 18
         y += drawAmount(canvas, "الخصم", data.discount, leftX, rightX, y, false)
         y += drawAmount(canvas, "المجموع الفرعي", data.subtotal, leftX, rightX, y, false) + 5
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
-        canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), (y + 5).toFloat(), rightX.toFloat(), (y + 5).toFloat(), solidPaint)
         y += 18
         y += drawAmount(canvas, "الإجمالي", data.total, leftX, rightX, y, true) + 7
-        canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
-        canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), solidPaint)
+        canvas.drawLine(leftX.toFloat(), (y + 5).toFloat(), rightX.toFloat(), (y + 5).toFloat(), solidPaint)
         y += 22
 
         if (data.qrPayload.isNotBlank()) {
@@ -188,9 +192,9 @@ object ReceiptBitmapRenderer {
             qr.recycle()
             y += qrSize + 12
         }
-        y += drawBlock(canvas, "شكراً لزيارتكم", MARGIN, y, contentWidth, 23f, true, Layout.Alignment.ALIGN_CENTER) + 5
+        y += drawBlock(canvas, "شكراً لزيارتكم", leftX, y, contentWidth, 23f, true, Layout.Alignment.ALIGN_CENTER) + 5
         if (data.footerText.isNotBlank()) {
-            y += drawBlock(canvas, data.footerText, MARGIN, y, contentWidth, 19f, false, Layout.Alignment.ALIGN_CENTER)
+            y += drawBlock(canvas, data.footerText, leftX, y, contentWidth, 19f, false, Layout.Alignment.ALIGN_CENTER)
         }
         y += 24
 
