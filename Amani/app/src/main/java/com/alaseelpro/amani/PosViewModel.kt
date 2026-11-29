@@ -7,6 +7,7 @@ import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerSummary
 import com.alaseelpro.amani.data.local.InvoiceEntity
 import com.alaseelpro.amani.data.local.InvoiceLineInput
+import com.alaseelpro.amani.data.local.InvoiceItemEntity
 import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.data.local.ProductEntity
@@ -36,6 +37,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { dao.observeProducts(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val invoices: StateFlow<List<InvoiceEntity>> = dao.observeInvoices()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val customerSummary: StateFlow<CustomerSummary> = dao.observeCustomerSummary()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomerSummary(0.0, 0, 0))
 
@@ -51,6 +55,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
     fun setProductSearchQuery(value: String) { productSearchQuery.value = value.trim() }
     fun observeLedger(customerId: String) = dao.observeCustomerLedger(customerId)
+    suspend fun getInvoiceItems(invoiceUuid: String): List<InvoiceItemEntity> = dao.getInvoiceItems(invoiceUuid)
 
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
