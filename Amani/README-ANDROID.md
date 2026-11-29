@@ -8,5 +8,3 @@
 - البناء: JDK 17 وGradle 8.9 وAndroid SDK Platform 35
 
 أمر البناء من جذر المستودع: `gradle -p Amani :app:assembleDebug`.
-
-المشروع لا يستبدل ملفات مشروع WhatsApp في جذر المستودع.

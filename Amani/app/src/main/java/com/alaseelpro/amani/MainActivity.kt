@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -19,6 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,39 +51,36 @@ private fun AmaniApp() {
         TabItem("الطابعة", Icons.Default.Print)
     )
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-
     MaterialTheme {
-        androidx.compose CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Scaffold(
-                bottomBar = {
-                    NavigationBar {
-                        tabs.forEachIndexed { index, tab ->
-                            NavigationBarItem(
-                                selected = selectedTab == index,
-                                onClick = { selectedTab = index },
-                                icon = { androidx.compose.material3.Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) }
-                            )
-                        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Scaffold(bottomBar = {
+                NavigationBar {
+                    tabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
                     }
                 }
-            ) { innerPadding ->
-                Surface(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            }) { padding ->
+                Surface(Modifier.fillMaxSize().padding(padding)) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        Modifier.fillMaxSize().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text("الأصيل برو", style = MaterialTheme.typography.headlineMedium)
                         Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            when (selectedTab) {
-                                0 -> "واجهة البيع جاهزة للربط بقاعدة البيانات المحلية"
-                                1 -> "إدارة العملاء والأرصدة محلياً"
-                                2 -> "الفواتير المحفوظة على الجهاز"
-                                else -> "إعدادات الطابعة الحرارية"
-                            },
-                            modifier = Modifier.padding(top = 12.dp)
+                            listOf(
+                                "واجهة البيع جاهزة للربط بقاعدة البيانات المحلية",
+                                "إدارة العملاء والأرصدة محلياً",
+                                "الفواتير المحفوظة على الجهاز",
+                                "إعدادات الطابعة الحرارية"
+                            )[selectedTab],
+                            Modifier.padding(top = 12.dp)
                         )
                     }
                 }

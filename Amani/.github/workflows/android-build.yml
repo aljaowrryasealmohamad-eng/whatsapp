@@ -9,6 +9,9 @@ on:
 jobs:
   assemble:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Amani
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
