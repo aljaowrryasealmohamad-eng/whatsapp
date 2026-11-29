@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerLedgerEntity
+import com.alaseelpro.amani.util.WhatsAppHelper
+import androidx.compose.ui.platform.LocalContext
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -250,7 +253,7 @@ private fun CustomerReceiptDialog(
 }
 
 @Composable
-private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosViewModel, onDismiss: () -> Unit) {
+private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosViewModel, onDismiss: () -> Unit) {\n    val context = LocalContext.current\n    var shareError by remember { mutableStateOf<String?>(null) }
     val entries by viewModel.observeLedger(customer.customerId).collectAsState(initial = emptyList())
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("ar")) }
     AlertDialog(
@@ -269,8 +272,27 @@ private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosView
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    runCatching { WhatsAppHelper.shareCustomerStatement(context, customer, entries) }
+                        .onFailure { shareError = it.message ?: "تعذرت مشاركة كشف الحساب" }
+                }) {
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Text("واتساب")
+                }
+                TextButton(onClick = onDismiss) { Text("إغلاق") }
+            }
+        }
     )
+    shareError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { shareError = null },
+            title = { Text("مشاركة كشف الحساب") },
+            text = { Text(error) },
+            confirmButton = { TextButton(onClick = { shareError = null }) { Text("حسناً") } }
+        )
+    }
 }
 
 @Composable
