@@ -309,7 +309,9 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                                         total = invoice.total,
                                         footerText = settings?.footerText.orEmpty(),
                                         qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
-                                        paperWidthMm = settings?.paperWidthMm ?: 58
+                                        paperWidthMm = settings?.paperWidthMm ?: 58,
+                                             storeAddress = settings?.storeAddress.orEmpty(),
+                                             storeLogoPath = settings?.storeLogoPath.orEmpty()
                                     ))
                                     feedback = null
                                     cart.clear()
