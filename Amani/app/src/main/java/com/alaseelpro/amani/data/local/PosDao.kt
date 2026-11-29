@@ -427,6 +427,9 @@ abstract class PosDao {
 
     @Query("SELECT * FROM LocalSettingsEntity WHERE id = 1") abstract fun observeSettings(): Flow<LocalSettingsEntity?>
 
+    @Query("SELECT COUNT(*) FROM SyncOutboxEntity WHERE status = 'PENDING' AND entityType = 'INVOICE'")
+    abstract fun observePendingInvoiceCount(): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM SyncOutboxEntity WHERE status = 'PENDING'")
     abstract fun observePendingOutboxCount(): Flow<Int>
 
