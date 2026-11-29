@@ -367,7 +367,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
             printerMac = settings?.printerMac,
             onDismiss = {
                 receiptPreview = null
-                bitmap.recycle()
             }
         )
     }
