@@ -27,7 +27,7 @@ android {
         create("mainHub") {
             dimension = "role"
             buildConfigField("boolean", "IS_BRANCH_APP", "false")
-            resValue("string", "app_name", "أماني - الرئيسي")
+            resValue("string", "app_name", "ارجوان الخير")
         }
         create("branchPos") {
             dimension = "role"
