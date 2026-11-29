@@ -45,6 +45,7 @@ private fun ArjwanAlkhairApp() {
     val vm: PosViewModel = viewModel()
     val settings by vm.settings.collectAsState()
     val pendingSyncCount by vm.pendingSyncCount.collectAsState()
+    val pendingInvoiceSyncCount by vm.pendingInvoiceSyncCount.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(BuildConfig.IS_BRANCH_APP, settings?.isMainPoint, settings?.directServerEnabled) {
@@ -81,8 +82,8 @@ private fun ArjwanAlkhairApp() {
                                 if (BuildConfig.IS_BRANCH_APP) {
                                     Text("فرع ${settings?.pointCode.orEmpty()}", style = MaterialTheme.typography.titleLarge)
                                     Spacer(Modifier.weight(1f))
-                                    Text("معلق: $pendingSyncCount", style = MaterialTheme.typography.labelMedium,
-                                        color = if (pendingSyncCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("فواتير معلقة: $pendingInvoiceSyncCount", style = MaterialTheme.typography.labelMedium,
+                                        color = if (pendingInvoiceSyncCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(Modifier.width(8.dp))
                                     Button(
                                         onClick = { EncryptedSyncWorker.enqueueImmediateSync(context) },
