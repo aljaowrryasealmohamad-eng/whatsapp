@@ -56,6 +56,11 @@ abstract class PosDao {
 
         val customer = findCustomer(invoice.customerId)
             ?: error("Customer not found; invoice transaction cancelled")
+        ledgerEntry?.let {
+            check(it.customerId == invoice.customerId) {
+                "Ledger entry customer does not match invoice customer"
+            }
+        }
         if (customerBalanceDelta != 0.0) {
             val entry = ledgerEntry
                 ?: error("A ledger entry is required when the customer balance changes")
@@ -64,9 +69,6 @@ abstract class PosDao {
                 "Ledger balance does not match the resulting customer balance"
             }
         } else if (ledgerEntry != null) {
-            check(ledgerEntry.customerId == invoice.customerId) {
-                "Ledger entry customer does not match invoice customer"
-            }
             check(abs(ledgerEntry.balanceAfter - customer.balance) < 0.000001) {
                 "Ledger balance does not match the unchanged customer balance"
             }
