@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +41,10 @@ import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.ProductEntity
+import com.alaseelpro.amani.data.local.LocalSettingsEntity
+import com.alaseelpro.amani.util.InvoiceWithItems
+import com.alaseelpro.amani.util.InvoicePdfHelper
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.text.DecimalFormat
 import java.util.UUID
 
@@ -47,7 +52,8 @@ private data class ManualCartLine(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val unitPrice: Double,
-    val quantity: Double
+    val quantity: Double,
+    val productId: String? = null
 ) {
     val lineTotal: Double get() = unitPrice * quantity
 }
@@ -76,6 +82,14 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     var saving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var receiptPreview by remember { mutableStateOf<Bitmap?>(null) }
+    var pdfInvoice by remember { mutableStateOf<InvoiceWithItems?>(null) }
+    var pendingBarcode by remember { mutableStateOf<String?>(null) }
+    var showQuickProductDialog by remember { mutableStateOf(false) }
+    var quickProductName by remember { mutableStateOf("") }
+    var quickProductPrice by remember { mutableStateOf("") }
+    var quickProductStock by remember { mutableStateOf("0") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val selectedCustomer = customers.firstOrNull { it.customerId == selectedCustomerId }
     val subtotal = cart.sumOf { it.lineTotal }
@@ -179,13 +193,26 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("الأصناف المحفوظة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = productSearch,
-                    onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("بحث بالاسم أو الباركود") },
-                    singleLine = true
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = productSearch, onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) }, modifier = Modifier.weight(1f), label = { Text("بحث بالاسم أو الباركود") }, singleLine = true)
+                    OutlinedButton(onClick = {
+                        GmsBarcodeScanning.getClient(context).startScan()
+                            .addOnSuccessListener { scan ->
+                                val code = scan.rawValue?.trim().orEmpty()
+                                if (code.isNotEmpty()) scope.launch {
+                                    runCatching { viewModel.getProductByBarcode(code) }
+                                        .onSuccess { product ->
+                                            if (product == null) { pendingBarcode = code; feedback = "الباركود غير مسجل في المخزون" }
+                                            else if (product.stockQty <= 0) feedback = "الصنف ${product.name} غير متوفر حالياً في المخزون"
+                                            else { cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId)); feedback = "تمت إضافة ${product.name} (المتبقي: ${product.stockQty - 1})" }
+                                        }
+                                        .onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
+                                }
+                            }
+                            .addOnFailureListener { feedback = it.localizedMessage ?: "تعذر تشغيل ماسح الباركود" }
+                    }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود"); Text("مسح") }
+                }
+                if (pendingBarcode != null) OutlinedButton(onClick = { quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }) { Text("إضافة الباركود ${pendingBarcode} إلى المخزون") }
                 if (products.isEmpty()) {
                     Text("لا توجد أصناف مطابقة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
@@ -197,7 +224,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                     ) {
                         items(products, key = { it.productId }) { product ->
                             SavedProductTile(product) {
-                                cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0))
+                                cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
                             }
                         }
                     }
@@ -282,9 +309,10 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                     onClick = {
                         val customerId = selectedCustomer?.customerId ?: return@Button
                         saving = true
+                        val submittedCart = cart.toList()
                         viewModel.commitInvoice(
                             customerId = customerId,
-                            lines = cart.map { InvoiceLineInput(it.name, it.quantity, it.unitPrice) },
+                            lines = submittedCart.map { InvoiceLineInput(it.name, it.quantity, it.unitPrice, it.productId) },
                             discount = discount,
                             paymentMethod = paymentMethod,
                             allowCreditLimitOverride = allowCreditOverride
@@ -292,7 +320,8 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                             saving = false
                             result.fold(
                                 onSuccess = { invoice ->
-                                    val receiptLines = cart.map { line ->
+                                    scope.launch { pdfInvoice = InvoiceWithItems(invoice, viewModel.getInvoiceItems(invoice.invoiceUuid)) }
+                                    val receiptLines = submittedCart.map { line ->
                                         ReceiptLine(line.name, line.quantity, line.unitPrice, line.lineTotal)
                                     }
                                     receiptPreview = ReceiptBitmapRenderer.render(ReceiptData(
@@ -336,6 +365,23 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         }
     }
 
+    if (showQuickProductDialog) {
+        AlertDialog(onDismissRequest = { showQuickProductDialog = false }, title = { Text("إضافة باركود غير مسجل للمخزون") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الباركود: ${pendingBarcode.orEmpty()}")
+                OutlinedTextField(quickProductName, { quickProductName = it }, label = { Text("اسم الصنف") }, singleLine = true)
+                OutlinedTextField(quickProductPrice, { quickProductPrice = it }, label = { Text("السعر") }, singleLine = true)
+                OutlinedTextField(quickProductStock, { quickProductStock = it }, label = { Text("الكمية الافتتاحية") }, singleLine = true)
+            }
+        }, confirmButton = { Button(onClick = {
+            val price = quickProductPrice.toDoubleOrNull(); val qty = quickProductStock.toIntOrNull()
+            if (quickProductName.isBlank() || price == null || !price.isFinite() || price < 0 || qty == null || qty < 0) feedback = "أدخل اسم الصنف والسعر والكمية بشكل صحيح"
+            else viewModel.saveProduct(ProductEntity(name = quickProductName.trim(), barcode = pendingBarcode, price = price, stockQty = qty)) { result ->
+                result.fold({ feedback = "تمت إضافة الصنف إلى المخزون"; pendingBarcode = null; showQuickProductDialog = false }, { feedback = it.message ?: "تعذر حفظ الصنف" })
+            }
+        }) { Text("حفظ في المخزون") } }, dismissButton = { TextButton(onClick = { showQuickProductDialog = false }) { Text("إلغاء") } })
+    }
+
     if (showNewCustomerDialog) {
         NewCustomerInlineDialog(
             onDismiss = { showNewCustomerDialog = false },
@@ -372,6 +418,8 @@ fun ManualPosScreen(viewModel: PosViewModel) {
             printerType = settings?.printerType ?: "BLUETOOTH",
             printerIp = settings?.printerIp.orEmpty(),
             printerPort = settings?.printerPort ?: 9100,
+            invoiceWithItems = pdfInvoice,
+            settings = settings,
             onDismiss = {
                 receiptPreview = null
             }
@@ -462,6 +510,8 @@ fun ReceiptPreviewDialog(
     printerType: String = "BLUETOOTH",
     printerIp: String = "",
     printerPort: Int = 9100,
+    invoiceWithItems: InvoiceWithItems? = null,
+    settings: LocalSettingsEntity? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -516,6 +566,10 @@ fun ReceiptPreviewDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 printMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                if (invoiceWithItems != null && settings != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { scope.launch { InvoicePdfHelper.savePdfToDownloads(context, invoiceWithItems, settings).onSuccess { printMessage = "تم حفظ PDF في $it" }.onFailure { printMessage = it.message ?: "تعذر حفظ ملف PDF" } } }, modifier = Modifier.weight(1f)) { Text("حفظ PDF") }
+                    OutlinedButton(onClick = { runCatching { InvoicePdfHelper.shareInvoiceAsPdf(context, invoiceWithItems, settings) }.onFailure { printMessage = it.message ?: "تعذرت مشاركة ملف PDF" } }, modifier = Modifier.weight(1f)) { Text("مشاركة PDF") }
+                }
             }
         },
         confirmButton = {

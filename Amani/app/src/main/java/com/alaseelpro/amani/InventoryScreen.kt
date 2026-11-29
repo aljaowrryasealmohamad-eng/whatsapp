@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.ProductEntity
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.UUID
+import java.util.Locale
 
 @Composable
 fun InventoryScreen(viewModel: PosViewModel) {
@@ -69,7 +70,7 @@ fun InventoryScreen(viewModel: PosViewModel) {
                                 )
                             }
                             Text("الباركود: ${product.barcode ?: "غير مسجل"}", style = MaterialTheme.typography.bodySmall)
-                            Text("السعر: ${posMoney(product.price)}", style = MaterialTheme.typography.bodySmall)
+                            Text("السعر: ${String.format(Locale.US, "%,.2f ر.س", product.price)}", style = MaterialTheme.typography.bodySmall)
                             if (low) Text("تنبيه: الكمية عند حد التنبيه أو أقل (${product.minStockAlert})", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 OutlinedButton(onClick = { restockProduct = product }, modifier = Modifier.weight(1f)) {

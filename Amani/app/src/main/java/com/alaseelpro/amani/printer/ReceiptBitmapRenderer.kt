@@ -123,7 +123,7 @@ object ReceiptBitmapRenderer {
         canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 14
 
-        y += drawAlignedText(canvas, "العميل: " + data.customerName, rightX.toFloat(), y, 16f, true, Paint.Align.RIGHT)
+        y += drawAlignedText(canvas, "العميل: " + data.customerName, rightX.toFloat(), y, 18f, true, Paint.Align.RIGHT)
         y += drawAlignedText(canvas, "الجوال: " + (data.customerPhone ?: "—"), rightX.toFloat(), y + 2, 18f, true, Paint.Align.RIGHT)
         y += drawAlignedText(canvas, "النقطة الرئيسية: " + data.pointCode, rightX.toFloat(), y + 2, 18f, true, Paint.Align.RIGHT)
         y += drawAlignedText(canvas, "طريقة الدفع: " + paymentLabel(data.paymentMethod), rightX.toFloat(), y + 2, 18f, true, Paint.Align.RIGHT) + 12
@@ -144,7 +144,7 @@ object ReceiptBitmapRenderer {
         val headers = listOf("الصنف", "الكمية", "السعر", "المجموع")
         headers.forEachIndexed { index, title ->
             when (index) {
-                0 -> drawAlignedText(canvas, title, rightX.toFloat(), y, 18f, true, Paint.Align.RIGHT)
+                0 -> drawAlignedText(canvas, title, rightX.toFloat(), y, 16f, true, Paint.Align.RIGHT)
                 3 -> drawAlignedText(canvas, title, leftX.toFloat(), y, 16f, true, Paint.Align.LEFT)
                 else -> {
                     val (left, cellWidth) = columns[index]
@@ -208,8 +208,8 @@ object ReceiptBitmapRenderer {
 
     private fun drawAmount(canvas: Canvas, label: String, value: Double, leftX: Int, rightX: Int, top: Int, bold: Boolean): Int {
         val textSize = if (bold) 23f else 18.5f
-        val rightBold = createTextPaint(textSize, bold).apply { textAlign = Paint.Align.RIGHT }
-        val leftBold = createTextPaint(textSize, bold).apply { textAlign = Paint.Align.LEFT }
+        val rightBold = createTextPaint(textSize, true).apply { textAlign = Paint.Align.RIGHT }
+        val leftBold = createTextPaint(textSize, true).apply { textAlign = Paint.Align.LEFT }
         val baseline = top - rightBold.fontMetrics.ascent
         canvas.drawText(label, rightX.toFloat(), baseline, rightBold)
         canvas.drawText(money(value) + " ر.س", leftX.toFloat(), baseline, leftBold)
@@ -255,6 +255,7 @@ object ReceiptBitmapRenderer {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BLACK
             this.textSize = textSize
+            isFakeBoldText = bold
             typeface = android.graphics.Typeface.create(
                 "sans-serif",
                 if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
