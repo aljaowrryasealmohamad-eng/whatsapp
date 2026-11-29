@@ -1,7 +1,7 @@
-name: Arjwan Alkhair Android build
+name: Amani Android flavor builds
 on:
   push:
-    branches: ["amani/phase-1-foundation"]
+    branches: ["amani/phase-1-foundation", "amani/branch-pos"]
     paths: ["Amani/**", ".github/workflows/amani-android-build.yml"]
   pull_request:
     branches: ["main"]
@@ -24,11 +24,15 @@ jobs:
           accept-android-sdk-licenses: true
       - name: Install Android SDK 35
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - name: Build debug APK
-        run: ./Amani/gradlew -p Amani :app:assembleDebug
-      - name: Upload debug APK
+      - name: Build branch POS debug APK
+        run: ./Amani/gradlew -p Amani :app:assembleBranchPosDebug
+      - name: Build main hub debug APK
+        run: ./Amani/gradlew -p Amani :app:assembleMainHubDebug
+      - name: Upload flavor APKs
         uses: actions/upload-artifact@v4
         with:
-          name: arjwan-alkhair-debug-apk
-          path: Amani/app/build/outputs/apk/debug/app-debug.apk
+          name: amani-main-and-branch-debug-apks
+          path: |
+            Amani/app/build/outputs/apk/branchPos/debug/*.apk
+            Amani/app/build/outputs/apk/mainHub/debug/*.apk
           if-no-files-found: error
