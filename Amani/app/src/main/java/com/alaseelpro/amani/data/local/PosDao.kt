@@ -252,6 +252,12 @@ abstract class PosDao {
     @Query("SELECT COUNT(*) FROM CustomerEntity") abstract suspend fun customerCount(): Int
     @Query("SELECT * FROM ProductEntity ORDER BY name") abstract suspend fun getProducts(): List<ProductEntity>
     @Query("SELECT * FROM CustomerEntity ORDER BY name") abstract suspend fun getCustomers(): List<CustomerEntity>
+    @Query("SELECT * FROM InvoiceEntity ORDER BY createdAt DESC, invoiceNumber DESC")
+    abstract fun observeInvoices(): Flow<List<InvoiceEntity>>
+
+    @Query("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid = :invoiceUuid ORDER BY rowid ASC")
+    abstract suspend fun getInvoiceItems(invoiceUuid: String): List<InvoiceItemEntity>
+
     @Query("SELECT * FROM InvoiceEntity ORDER BY createdAt DESC") abstract suspend fun getInvoices(): List<InvoiceEntity>
     @Query("SELECT * FROM LocalSettingsEntity WHERE id = 1") abstract suspend fun getSettings(): LocalSettingsEntity?
 
