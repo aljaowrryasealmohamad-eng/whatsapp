@@ -58,7 +58,7 @@ fun InventoryScreen(viewModel: PosViewModel) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(products, key = { it.productId }) { product ->
-                    val low = product.stockQty <= product.minStockAlert
+                    val low = product.stockQty < product.minStockAlert
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
