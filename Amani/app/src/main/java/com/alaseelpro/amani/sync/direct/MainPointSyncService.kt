@@ -45,6 +45,12 @@ class MainPointSyncService : Service() {
         return START_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        directServer?.stop()
+        directServer = null
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         directServer?.stop()
         directServer = null
