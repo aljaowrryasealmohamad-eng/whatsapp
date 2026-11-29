@@ -10,7 +10,7 @@ import java.util.UUID
 
 @Database(
     entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -24,11 +24,22 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN isMainPoint INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN channelId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN channelMasterKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN transportEndpoint TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN transportToken TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN lastSyncAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile private var INSTANCE: PosDatabase? = null
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

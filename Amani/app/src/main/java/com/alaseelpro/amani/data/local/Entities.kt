@@ -1,5 +1,6 @@
 package com.alaseelpro.amani.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -59,7 +60,13 @@ data class LocalSettingsEntity(
     @PrimaryKey val id: Int = 1, val pointCode: String = "P01",
     val storeName: String = "", val storePhone: String = "", val footerText: String = "",
     val paperWidthMm: Int = 58, val showQr: Boolean = true, val isTaxEnabled: Boolean = false,
-    val printerName: String? = null, val printerMac: String? = null, val nextInvoiceSeq: Long = 1
+    val printerName: String? = null, val printerMac: String? = null, val nextInvoiceSeq: Long = 1,
+    @ColumnInfo(defaultValue = "1") val isMainPoint: Boolean = true,
+    @ColumnInfo(defaultValue = "''") val channelId: String = "",
+    @ColumnInfo(defaultValue = "''") val channelMasterKey: String = "",
+    @ColumnInfo(defaultValue = "''") val transportEndpoint: String = "",
+    @ColumnInfo(defaultValue = "''") val transportToken: String = "",
+    @ColumnInfo(defaultValue = "0") val lastSyncAt: Long = 0L
 )
 
 @Entity(indices = [Index("status"), Index("createdAt")])
