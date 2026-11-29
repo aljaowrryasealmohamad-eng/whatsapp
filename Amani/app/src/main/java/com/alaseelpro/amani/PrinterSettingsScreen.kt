@@ -291,6 +291,7 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                     OutlinedTextField(branchName, { branchName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم الفرع الجديد") }, singleLine = true)
                     Button(enabled = !busy, onClick = {
                         if (branchName.isBlank()) message = "أدخل اسم الفرع"
+                        else if (!current.directServerEnabled) message = "شغّل استقبال الفروع قبل إنشاء رمز الإقران"
                         else if (endpoint.isBlank() || current.channelId.isBlank()) message = "أكمل إعداد القناة والعنوان أولاً"
                         else {
                             val maxCode = branches.mapNotNull { it.pointCode.removePrefix("P").toIntOrNull() }.maxOrNull() ?: 1

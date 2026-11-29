@@ -28,8 +28,8 @@ class HttpRelayTransport(
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     override suspend fun pushEnvelopes(envelopes: List<EncryptedEnvelope>): Boolean {

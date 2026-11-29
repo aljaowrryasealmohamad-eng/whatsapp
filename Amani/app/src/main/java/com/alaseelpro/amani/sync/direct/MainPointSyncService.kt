@@ -26,12 +26,6 @@ class MainPointSyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            directServer?.stop()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("أرجوان الخير — P01")
@@ -73,7 +67,6 @@ class MainPointSyncService : Service() {
     companion object {
         private const val CHANNEL_ID = "amani_direct_sync"
         private const val NOTIFICATION_ID = 8765
-        private const val ACTION_STOP = "com.alaseelpro.amani.sync.direct.STOP"
 
         fun start(context: Context) {
             val intent = Intent(context, MainPointSyncService::class.java)
