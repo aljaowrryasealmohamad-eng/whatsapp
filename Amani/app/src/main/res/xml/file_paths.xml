@@ -2,4 +2,6 @@
 <paths>
     <cache-path name="shared_pdfs" path="invoices/" />
     <files-path name="saved_pdfs" path="invoices/" />
+    <cache-path name="shared_statements" path="statements/" />
+    <files-path name="saved_statements" path="statements/" />
 </paths>

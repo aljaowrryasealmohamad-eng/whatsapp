@@ -72,7 +72,8 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "''") val storeLogoPath: String = "",
     @ColumnInfo(defaultValue = "'BLUETOOTH'") val printerType: String = "BLUETOOTH",
     @ColumnInfo(defaultValue = "''") val printerIp: String = "",
-    @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100
+    @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100,
+    @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false
 )
 
 @Entity(indices = [Index("status"), Index("createdAt")])
@@ -80,5 +81,15 @@ data class SyncOutboxEntity(
     @PrimaryKey val outboxId: String = UUID.randomUUID().toString(),
     val entityType: String, val entityUuid: String, val payloadJson: String,
     val status: String = "PENDING", val retryCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+
+@Entity(tableName = "branches")
+data class BranchEntity(
+    @PrimaryKey val pointCode: String,
+    val branchName: String,
+    val isActive: Boolean = true,
+    val lastSyncAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 )

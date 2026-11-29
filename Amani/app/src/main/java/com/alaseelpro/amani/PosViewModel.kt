@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerSummary
+import com.alaseelpro.amani.data.local.BranchEntity
 import com.alaseelpro.amani.data.local.InvoiceEntity
 import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.InvoiceItemEntity
@@ -72,6 +73,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
     fun setProductSearchQuery(value: String) { productSearchQuery.value = value.trim() }
     fun observeLedger(customerId: String) = dao.observeCustomerLedger(customerId)
+    fun observeCustomerInvoices(customerId: String) = dao.observeCustomerInvoices(customerId)
+    fun observeBranches() = dao.observeBranches()
+    fun observeBranchSalesTotal(pointCode: String) = dao.observeBranchSalesTotal(pointCode)
+    fun saveBranch(branch: BranchEntity) { viewModelScope.launch { dao.upsertBranch(branch) } }
+    fun saveLocalSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { runCatching { check(dao.updateSettings(settings) == 1) { "تعذر حفظ الإعدادات" } }.also(onResult) }
+    }
+    suspend fun getLocalSettings(): LocalSettingsEntity? = dao.getSettings()
     suspend fun getInvoiceItems(invoiceUuid: String): List<InvoiceItemEntity> = dao.getInvoiceItems(invoiceUuid)
 
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {

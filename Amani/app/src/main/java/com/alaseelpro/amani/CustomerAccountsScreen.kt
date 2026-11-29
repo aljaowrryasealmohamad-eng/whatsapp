@@ -20,7 +20,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerLedgerEntity
-import com.alaseelpro.amani.util.WhatsAppHelper
+import com.alaseelpro.amani.util.StatementFilter
+import com.alaseelpro.amani.util.StatementPdfHelper
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
@@ -255,46 +258,88 @@ private fun CustomerReceiptDialog(
 @Composable
 private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var shareError by remember { mutableStateOf<String?>(null) }
     val entries by viewModel.observeLedger(customer.customerId).collectAsState(initial = emptyList())
-    val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("ar")) }
+    val invoices by viewModel.observeCustomerInvoices(customer.customerId).collectAsState(initial = emptyList())
+    val settings by viewModel.settings.collectAsState()
+    var selectedName by rememberSaveable(customer.customerId) { mutableStateOf(StatementFilter.ALL.name) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val selectedFilter = StatementFilter.valueOf(selectedName)
+    val rows = remember(invoices, entries, selectedFilter) {
+        StatementPdfHelper.buildStatementRows(invoices, entries, selectedFilter)
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("كشف حساب: ${customer.name}") },
+        title = { Text("كشف حساب: " + customer.name) },
         text = {
-            Column {
-                Text("الرصيد الحالي: ${customerMoney(customer.balance)}", fontWeight = FontWeight.Bold)
+            Column(Modifier.heightIn(max = 560.dp)) {
+                Text("الرصيد الحالي: " + customerMoney(customer.balance), fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                if (entries.isEmpty()) Text("لا توجد حركات مسجلة")
-                else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(entries, key = { it.ledgerId }) { entry ->
-                        LedgerEntryRow(entry, dateFormat)
-                        HorizontalDivider()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(
+                        StatementFilter.ALL to "الكل",
+                        StatementFilter.CREDIT to "الآجل فقط",
+                        StatementFilter.CARD to "الشبكة فقط",
+                        StatementFilter.CASH to "النقد فقط"
+                    ).forEach { (filter, label) ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedName = filter.name },
+                            label = { Text(label) }
+                        )
                     }
                 }
+                Spacer(Modifier.height(7.dp))
+                if (rows.isEmpty()) {
+                    Text("لا توجد حركات مطابقة لهذا الفلتر")
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 365.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(rows) { row ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(row.dayAndDate, style = MaterialTheme.typography.labelSmall)
+                                    Text(row.reference, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(row.details, style = MaterialTheme.typography.bodySmall)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        (if (row.debit > 0.0) "مدين: " else "سداد: ") + customerMoney(row.amount),
+                                        color = if (row.debit > 0.0) MaterialTheme.colorScheme.error else Color(0xFF16834A)
+                                    )
+                                    Text("الرصيد: " + customerMoney(row.runningBalance), style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+                feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
-                    runCatching { WhatsAppHelper.shareCustomerStatement(context, customer, entries) }
-                        .onFailure { shareError = it.message ?: "تعذرت مشاركة كشف الحساب" }
-                }) {
-                    Icon(Icons.Default.Share, contentDescription = null)
-                    Text("واتساب")
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedButton(
+                    enabled = settings != null,
+                    onClick = {
+                        val current = settings
+                        if (current != null) StatementPdfHelper.saveStatementPdfToDownloads(
+                            context, customer, invoices, entries, current, selectedFilter
+                        ).onSuccess { feedback = "تم حفظ PDF في " + it }
+                            .onFailure { feedback = it.message ?: "تعذر حفظ كشف الحساب" }
+                    }
+                ) { Text("حفظ PDF") }
+                Button(
+                    enabled = settings != null,
+                    onClick = {
+                        val current = settings
+                        if (current != null) runCatching {
+                            StatementPdfHelper.shareStatementAsPdf(context, customer, invoices, entries, current, selectedFilter)
+                        }.onFailure { feedback = it.message ?: "تعذرت مشاركة ملف PDF" }
+                    }
+                ) { Text("مشاركة PDF") }
                 TextButton(onClick = onDismiss) { Text("إغلاق") }
             }
         }
     )
-    shareError?.let { error ->
-        AlertDialog(
-            onDismissRequest = { shareError = null },
-            title = { Text("مشاركة كشف الحساب") },
-            text = { Text(error) },
-            confirmButton = { TextButton(onClick = { shareError = null }) { Text("حسناً") } }
-        )
-    }
 }
 
 @Composable

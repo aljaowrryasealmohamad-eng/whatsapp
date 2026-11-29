@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
+import com.alaseelpro.amani.util.InvoiceWithItems
 
 
 data class InvoiceLineInput(val name: String, val quantity: Double, val unitPrice: Double, val productId: String? = null)
@@ -34,6 +35,56 @@ abstract class PosDao {
 
     @Query("SELECT * FROM CustomerLedgerEntity WHERE customerId = :customerId ORDER BY createdAt ASC, ledgerId ASC")
     abstract fun observeCustomerLedger(customerId: String): Flow<List<CustomerLedgerEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM InvoiceEntity WHERE customerId = :customerId ORDER BY createdAt ASC")
+    abstract fun observeCustomerInvoices(customerId: String): Flow<List<InvoiceWithItems>>
+
+    @Query("SELECT * FROM branches WHERE isActive = 1 ORDER BY pointCode")
+    abstract fun observeBranches(): Flow<List<BranchEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertBranch(branch: BranchEntity)
+
+    @Query("UPDATE branches SET lastSyncAt = :timestamp WHERE pointCode = :pointCode")
+    abstract suspend fun updateBranchLastSync(pointCode: String, timestamp: Long): Int
+
+    @Query("SELECT * FROM SyncOutboxEntity WHERE status = 'PENDING' ORDER BY createdAt ASC")
+    abstract suspend fun getPendingOutbox(): List<SyncOutboxEntity>
+
+    @Query("UPDATE SyncOutboxEntity SET status = 'SYNCED' WHERE outboxId IN (:outboxIds)")
+    abstract suspend fun markOutboxSynced(outboxIds: List<String>): Int
+
+    @Query("UPDATE InvoiceEntity SET syncStatus = 'SYNCED' WHERE invoiceUuid IN (:invoiceUuids)")
+    abstract suspend fun markInvoicesSynced(invoiceUuids: List<String>): Int
+
+    @Query("SELECT * FROM ProductEntity ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getAllProductsOnce(): List<ProductEntity>
+
+    @Query("SELECT * FROM CustomerEntity ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getAllCustomersOnce(): List<CustomerEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM InvoiceEntity WHERE invoiceUuid = :uuid)")
+    abstract suspend fun invoiceExists(uuid: String): Boolean
+
+    @Query("SELECT * FROM CustomerLedgerEntity WHERE ledgerId = :ledgerId LIMIT 1")
+    abstract suspend fun getLedgerEntry(ledgerId: String): CustomerLedgerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertRemoteInvoice(invoice: InvoiceEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertRemoteInvoiceItems(items: List<InvoiceItemEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertRemoteLedger(entry: CustomerLedgerEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertRemoteCustomer(customer: CustomerEntity)
+
+    @Query("SELECT COALESCE(SUM(total), 0.0) FROM InvoiceEntity WHERE pointCode = :pointCode")
+    abstract fun observeBranchSalesTotal(pointCode: String): Flow<Double>
+
 
     @Query("UPDATE CustomerEntity SET balance = balance + :delta, updatedAt = :updatedAt WHERE customerId = :customerId")
     abstract suspend fun adjustCustomerBalance(customerId: String, delta: Double, updatedAt: Long): Int
@@ -236,6 +287,8 @@ abstract class PosDao {
                 .put("invoiceNumber", invoiceNumber)
                 .put("customerId", customer.customerId)
                 .put("customerName", customer.name)
+                .put("customerPhone", customer.phone)
+                .put("pointCode", settings.pointCode)
                 .put("paymentMethod", paymentMethod)
                 .put("subtotal", subtotal)
                 .put("discount", discount)

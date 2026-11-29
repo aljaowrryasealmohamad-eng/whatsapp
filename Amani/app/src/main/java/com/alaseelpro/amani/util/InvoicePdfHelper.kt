@@ -1,5 +1,7 @@
 package com.alaseelpro.amani.util
 
+import androidx.room.Embedded
+import androidx.room.Relation
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -20,7 +22,10 @@ import com.alaseelpro.amani.printer.ReceiptLine
 import java.io.File
 import java.io.FileOutputStream
 
-data class InvoiceWithItems(val invoice: InvoiceEntity, val items: List<InvoiceItemEntity>)
+data class InvoiceWithItems(
+    @Embedded val invoice: InvoiceEntity,
+    @Relation(parentColumn = "invoiceUuid", entityColumn = "invoiceUuid") val items: List<InvoiceItemEntity>
+)
 
 object InvoicePdfHelper {
     fun createInvoicePdfFile(context: Context, invoiceWithItems: InvoiceWithItems, settings: LocalSettingsEntity): File {
