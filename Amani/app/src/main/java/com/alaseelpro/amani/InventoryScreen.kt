@@ -1,0 +1,184 @@
+package com.alaseelpro.amani
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.alaseelpro.amani.data.local.ProductEntity
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.util.UUID
+
+@Composable
+fun InventoryScreen(viewModel: PosViewModel) {
+    val context = LocalContext.current
+    val products by viewModel.inventoryProducts.collectAsState()
+    var editing by remember { mutableStateOf<ProductEntity?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var restockProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var scannedBarcode by remember { mutableStateOf<String?>(null) }
+
+    fun scanBarcode(onScanned: (String) -> Unit) {
+        GmsBarcodeScanning.getClient(context).startScan()
+            .addOnSuccessListener { result ->
+                result.rawValue?.takeIf { it.isNotBlank() }?.let(onScanned)
+            }
+            .addOnFailureListener { error -> feedback = error.localizedMessage ?: "تعذر تشغيل ماسح الباركود" }
+    }
+
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("المخزون", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            IconButton(onClick = { scanBarcode { scannedBarcode = it; editing = null; showEditor = true } }) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود")
+            }
+            Button(onClick = { editing = null; scannedBarcode = null; showEditor = true }) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Text("إضافة صنف")
+            }
+        }
+        Text("عدد الأصناف المسجلة: ${products.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (products.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("لا توجد أصناف في المخزون") }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(products, key = { it.productId }) { product ->
+                    val low = product.stockQty <= product.minStockAlert
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(product.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "المتوفر: ${product.stockQty}",
+                                    color = if (low) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text("الباركود: ${product.barcode ?: "غير مسجل"}", style = MaterialTheme.typography.bodySmall)
+                            Text("السعر: ${posMoney(product.price)}", style = MaterialTheme.typography.bodySmall)
+                            if (low) Text("تنبيه: الكمية عند حد التنبيه أو أقل (${product.minStockAlert})", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { restockProduct = product }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Restore, contentDescription = null)
+                                    Text("+ توريد كمية")
+                                }
+                                OutlinedButton(onClick = { editing = product; scannedBarcode = null; showEditor = true }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Edit, contentDescription = null)
+                                    Text("تعديل")
+                                }
+                                IconButton(onClick = { viewModel.deleteProduct(product.productId) { result -> feedback = result.fold({ "تم تعطيل الصنف" }, { it.message ?: "تعذر حذف الصنف" }) } }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "تعطيل الصنف", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+    }
+
+    if (showEditor) {
+        ProductEditorDialog(
+            initial = editing,
+            initialBarcode = scannedBarcode,
+            onScan = { scanBarcode { scannedBarcode = it } },
+            onDismiss = { showEditor = false },
+            onSave = { name, barcode, price, qty, alert ->
+                val product = ProductEntity(
+                    productId = editing?.productId ?: UUID.randomUUID().toString(),
+                    name = name,
+                    barcode = barcode,
+                    price = price,
+                    isActive = true,
+                    updatedAt = System.currentTimeMillis(),
+                    stockQty = qty,
+                    minStockAlert = alert
+                )
+                viewModel.saveProduct(product) { result ->
+                    feedback = result.fold({ "تم حفظ الصنف" }, { it.message ?: "تعذر حفظ الصنف" })
+                    if (result.isSuccess) showEditor = false
+                }
+            }
+        )
+    }
+
+    restockProduct?.let { product ->
+        var quantity by remember(product.productId) { mutableStateOf("1") }
+        AlertDialog(
+            onDismissRequest = { restockProduct = null },
+            title = { Text("توريد كمية — ${product.name}") },
+            text = { OutlinedTextField(quantity, { quantity = it }, label = { Text("الكمية الموردة") }, singleLine = true) },
+            confirmButton = {
+                Button(onClick = {
+                    val amount = quantity.toIntOrNull()
+                    if (amount == null || amount <= 0) feedback = "أدخل كمية صحيحة أكبر من صفر"
+                    else viewModel.adjustStock(product.productId, amount) { result ->
+                        feedback = result.fold({ "تم توريد $amount وحدة" }, { it.message ?: "تعذر التوريد" })
+                        if (result.isSuccess) restockProduct = null
+                    }
+                }) { Text("تأكيد التوريد") }
+            },
+            dismissButton = { TextButton(onClick = { restockProduct = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
+private fun ProductEditorDialog(
+    initial: ProductEntity?,
+    initialBarcode: String?,
+    onScan: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (String, String?, Double, Int, Int) -> Unit
+) {
+    var name by remember(initial?.productId) { mutableStateOf(initial?.name.orEmpty()) }
+    var barcode by remember(initial?.productId, initialBarcode) { mutableStateOf(initialBarcode ?: initial?.barcode.orEmpty()) }
+    var price by remember(initial?.productId) { mutableStateOf(initial?.price?.toString() ?: "") }
+    var qty by remember(initial?.productId) { mutableStateOf(initial?.stockQty?.toString() ?: "0") }
+    var alert by remember(initial?.productId) { mutableStateOf(initial?.minStockAlert?.toString() ?: "5") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "إضافة صنف" else "تعديل صنف") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم الصنف *") }, singleLine = true)
+                OutlinedTextField(barcode, { barcode = it }, label = { Text("الباركود") }, singleLine = true)
+                OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                    Text("مسح باركود بالكاميرا")
+                }
+                OutlinedTextField(price, { price = it }, label = { Text("السعر") }, singleLine = true)
+                OutlinedTextField(qty, { qty = it }, label = { Text("الكمية الحالية") }, singleLine = true)
+                OutlinedTextField(alert, { alert = it }, label = { Text("حد تنبيه انخفاض المخزون") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val p = price.toDoubleOrNull()
+                val q = qty.toIntOrNull()
+                val a = alert.toIntOrNull()
+                if (name.isBlank() || p == null || !p.isFinite() || p < 0 || q == null || q < 0 || a == null || a < 0) {
+                    error = "أدخل اسماً وسعراً وكمية وحد تنبيه صحيحة"
+                } else onSave(name.trim(), barcode.trim().takeIf { it.isNotBlank() }, p, q, a)
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}

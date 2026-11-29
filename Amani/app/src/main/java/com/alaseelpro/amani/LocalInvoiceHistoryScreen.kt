@@ -43,7 +43,8 @@ import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
 import com.alaseelpro.amani.printer.ReceiptData
 import com.alaseelpro.amani.printer.ReceiptLine
 import com.alaseelpro.amani.printer.EscPosWifiPrinter
-import com.alaseelpro.amani.util.WhatsAppHelper
+import com.alaseelpro.amani.util.InvoiceWithItems
+import com.alaseelpro.amani.util.InvoicePdfHelper
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import java.text.SimpleDateFormat
@@ -61,6 +62,7 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
     var search by rememberSaveable { mutableStateOf("") }
     var paymentFilter by rememberSaveable { mutableStateOf("ALL") }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var previewInvoiceWithItems by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var loadingInvoice by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -109,11 +111,23 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
                     LocalInvoiceCard(
                         invoice = invoice,
                         busy = loadingInvoice == invoice.invoiceUuid,
+                        onSavePdf = {
+                            loadingInvoice = invoice.invoiceUuid
+                            scope.launch {
+                                runCatching {
+                                    val savedItems = viewModel.getInvoiceItems(invoice.invoiceUuid)
+                                    InvoicePdfHelper.savePdfToDownloads(context, InvoiceWithItems(invoice, savedItems), settings ?: error("إعدادات المتجر غير جاهزة"))
+                                }.onSuccess { result -> result.onSuccess { message = "تم حفظ PDF في $it" }.onFailure { message = it.message ?: "تعذر حفظ PDF" } }
+                                    .onFailure { message = it.message ?: "تعذر حفظ PDF" }
+                                loadingInvoice = null
+                            }
+                        },
                         onPreview = {
                             loadingInvoice = invoice.invoiceUuid
                             scope.launch {
                                 runCatching {
                                     val items = viewModel.getInvoiceItems(invoice.invoiceUuid)
+                                    previewInvoiceWithItems = InvoiceWithItems(invoice, items)
                                     val bitmap = ReceiptBitmapRenderer.render(
                                         ReceiptData(
                                             storeName = settings?.storeName.orEmpty().ifBlank { "أرجوان الخير" },
@@ -145,11 +159,10 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
                             scope.launch {
                                 runCatching {
                                     val items = viewModel.getInvoiceItems(invoice.invoiceUuid)
-                                    WhatsAppHelper.shareInvoice(
+                                    InvoicePdfHelper.shareInvoiceAsPdf(
                                         context = context,
-                                        storeName = settings?.storeName.orEmpty().ifBlank { "أرجوان الخير" },
-                                        invoice = invoice,
-                                        items = items
+                                        invoiceWithItems = InvoiceWithItems(invoice, items),
+                                        settings = settings ?: error("إعدادات المتجر غير جاهزة")
                                     )
                                 }.onFailure { message = it.message ?: "تعذرت مشاركة الفاتورة" }
                                 loadingInvoice = null
@@ -169,7 +182,9 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
             printerType = settings?.printerType ?: "BLUETOOTH",
             printerIp = settings?.printerIp.orEmpty(),
             printerPort = settings?.printerPort ?: 9100,
-            onDismiss = { preview = null }
+            invoiceWithItems = previewInvoiceWithItems,
+            settings = settings,
+            onDismiss = { preview = null; previewInvoiceWithItems = null }
         )
     }
 }
@@ -179,6 +194,7 @@ private fun LocalInvoiceCard(
     invoice: InvoiceEntity,
     busy: Boolean,
     onPreview: () -> Unit,
+    onSavePdf: () -> Unit,
     onShare: () -> Unit
 ) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -202,6 +218,9 @@ private fun LocalInvoiceCard(
                     if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     else Icon(Icons.Default.Print, contentDescription = null)
                     Text("معاينة وطباعة")
+                }
+                OutlinedButton(onClick = onSavePdf, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text("حفظ PDF")
                 }
                 OutlinedButton(onClick = onShare, enabled = !busy, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.Share, contentDescription = null)

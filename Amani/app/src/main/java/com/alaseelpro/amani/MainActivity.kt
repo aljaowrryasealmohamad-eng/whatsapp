@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Print
@@ -25,7 +26,7 @@ private data class TabItem(val label: String, val icon: androidx.compose.ui.grap
 @Composable
 private fun ArjwanAlkhairApp() {
     val tabs = listOf(TabItem("البيع اليدوي", Icons.Default.PointOfSale), TabItem("العملاء", Icons.Default.People),
-        TabItem("السجل المحلي", Icons.Default.History), TabItem("الإعدادات", Icons.Default.Print))
+        TabItem("السجل المحلي", Icons.Default.History), TabItem("المخزون", Icons.Default.Inventory2), TabItem("الإعدادات", Icons.Default.Print))
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val vm: PosViewModel = viewModel()
     val settings by vm.settings.collectAsState()
@@ -52,6 +53,7 @@ private fun ArjwanAlkhairApp() {
                         0 -> ManualPosScreen(vm)
                         1 -> CustomerAccountsScreen(vm)
                         2 -> LocalInvoiceHistoryScreen(vm)
+                        3 -> InventoryScreen(vm)
                         else -> PrinterSettingsScreen(vm)
                     }
                 }
