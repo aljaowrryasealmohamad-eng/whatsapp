@@ -483,7 +483,7 @@ private fun ReceiptPreviewDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!printing) onDismiss() },
         title = { Text("معاينة الإيصال") },
         text = {
             Column(
@@ -516,6 +516,6 @@ private fun ReceiptPreviewDialog(
                 else Text("طباعة بلوتوث")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !printing) { Text("إغلاق") } }
     )
 }
