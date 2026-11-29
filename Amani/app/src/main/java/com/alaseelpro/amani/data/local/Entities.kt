@@ -66,7 +66,12 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "''") val channelMasterKey: String = "",
     @ColumnInfo(defaultValue = "''") val transportEndpoint: String = "",
     @ColumnInfo(defaultValue = "''") val transportToken: String = "",
-    @ColumnInfo(defaultValue = "0") val lastSyncAt: Long = 0L
+    @ColumnInfo(defaultValue = "0") val lastSyncAt: Long = 0L,
+    @ColumnInfo(defaultValue = "''") val storeAddress: String = "",
+    @ColumnInfo(defaultValue = "''") val storeLogoPath: String = "",
+    @ColumnInfo(defaultValue = "'BLUETOOTH'") val printerType: String = "BLUETOOTH",
+    @ColumnInfo(defaultValue = "''") val printerIp: String = "",
+    @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100
 )
 
 @Entity(indices = [Index("status"), Index("createdAt")])
