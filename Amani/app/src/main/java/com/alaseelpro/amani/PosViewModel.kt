@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PosViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = PosDatabase.getInstance(application).posDao()
     private val isSyncing = AtomicBoolean(false)
+    private val syncRequested = AtomicBoolean(false)
 
     init {
         if (BuildConfig.IS_BRANCH_APP) {
@@ -155,20 +156,34 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncNowDirect(silent: Boolean = false, onResult: (Result<String>) -> Unit = {}) {
-        if (!isSyncing.compareAndSet(false, true)) return
+        if (!isSyncing.compareAndSet(false, true)) {
+            // A new invoice/payment arrived during an active sync; run another
+            // pass immediately after the current pass instead of dropping it.
+            syncRequested.set(true)
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val result = runCatching {
-                    EncryptedSyncWorker.syncNow(getApplication())
-                    "اكتملت المزامنة المباشرة بنجاح"
-                }
-                // In silent mode the worker still persists lastSyncAt/lastSyncError,
-                // and Room flows refresh the pending counters without showing UI messages.
-                if (!silent) kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
-                    onResult(result)
-                }
+                var runAgain: Boolean
+                do {
+                    syncRequested.set(false)
+                    val result = runCatching {
+                        EncryptedSyncWorker.syncNow(getApplication())
+                        "اكتملت المزامنة المباشرة بنجاح"
+                    }
+                    // Silent runs persist sync status in Room without UI messages.
+                    if (!silent) kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        onResult(result)
+                    }
+                    runAgain = syncRequested.getAndSet(false)
+                } while (runAgain)
             } finally {
                 isSyncing.set(false)
+                // Close the small race between the last loop check and releasing
+                // the lock: never lose a request that arrived in that interval.
+                if (syncRequested.getAndSet(false)) {
+                    syncNowDirect(silent = true)
+                }
             }
         }
     }
