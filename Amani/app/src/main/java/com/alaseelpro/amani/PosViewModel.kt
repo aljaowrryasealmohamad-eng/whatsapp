@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class PosViewModel(application: Application) : AndroidViewModel(application) {
+    // Start a one-shot sync on app startup and keep the branch queue checked periodically.
     init {
         if (BuildConfig.IS_BRANCH_APP) {
             EncryptedSyncWorker.enqueueImmediateSync(application)
