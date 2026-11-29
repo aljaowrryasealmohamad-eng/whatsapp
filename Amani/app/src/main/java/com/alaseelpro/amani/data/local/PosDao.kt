@@ -333,7 +333,8 @@ abstract class PosDao {
                 itemName = line.name.trim(),
                 quantity = line.quantity,
                 unitPrice = line.unitPrice,
-                lineTotal = line.quantity * line.unitPrice
+                lineTotal = line.quantity * line.unitPrice,
+                productId = line.productId
             )
         }
         val ledger = if (balanceDelta > 0.0) CustomerLedgerEntity(

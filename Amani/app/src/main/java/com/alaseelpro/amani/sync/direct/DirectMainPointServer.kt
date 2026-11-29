@@ -258,7 +258,8 @@ class DirectMainPointServer(
                 itemName = item.optString("itemName"),
                 quantity = item.optDouble("quantity"),
                 unitPrice = item.optDouble("unitPrice"),
-                lineTotal = item.optDouble("lineTotal")
+                lineTotal = item.optDouble("lineTotal"),
+                productId = item.optString("productId").takeIf { it.isNotBlank() && it != "null" }
             )
         }
         dao.saveRemoteInvoiceAtomically(invoice, items)
