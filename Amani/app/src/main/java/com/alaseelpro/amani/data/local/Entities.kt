@@ -1,0 +1,117 @@
+package com.alaseelpro.amani.data.local
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import java.util.UUID
+
+@Entity(indices = [Index(value = ["barcode"], unique = true)])
+data class ProductEntity(
+    @PrimaryKey val productId: String = UUID.randomUUID().toString(),
+    val name: String,
+    val barcode: String?,
+    val price: Double,
+    val isActive: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(indices = [Index("phone")])
+data class CustomerEntity(
+    @PrimaryKey val customerId: String = UUID.randomUUID().toString(),
+    val name: String,
+    val phone: String?,
+    val creditLimit: Double = 0.0,
+    val balance: Double = 0.0,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(
+        entity = CustomerEntity::class,
+        parentColumns = ["customerId"],
+        childColumns = ["customerId"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index("customerId"), Index("createdAt")]
+)
+data class CustomerLedgerEntity(
+    @PrimaryKey val ledgerId: String = UUID.randomUUID().toString(),
+    val customerId: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val description: String,
+    val debit: Double = 0.0,
+    val credit: Double = 0.0,
+    val balanceAfter: Double
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(
+        entity = CustomerEntity::class,
+        parentColumns = ["customerId"],
+        childColumns = ["customerId"],
+        onDelete = ForeignKey.RESTRICT
+    )],
+    indices = [Index("customerId"), Index(value = ["invoiceNumber"], unique = true)]
+)
+data class InvoiceEntity(
+    @PrimaryKey val invoiceUuid: String = UUID.randomUUID().toString(),
+    val invoiceNumber: String,
+    val pointCode: String = "P01",
+    val customerId: String,
+    val customerName: String,
+    val customerPhone: String?,
+    val paymentMethod: String,
+    val subtotal: Double,
+    val discount: Double,
+    val taxRate: Double = 0.0,
+    val taxAmount: Double = 0.0,
+    val total: Double,
+    val qrPayload: String?,
+    val createdAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "PENDING"
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(
+        entity = InvoiceEntity::class,
+        parentColumns = ["invoiceUuid"],
+        childColumns = ["invoiceUuid"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index("invoiceUuid")]
+)
+data class InvoiceItemEntity(
+    @PrimaryKey val itemUuid: String = UUID.randomUUID().toString(),
+    val invoiceUuid: String,
+    val itemName: String,
+    val quantity: Double,
+    val unitPrice: Double,
+    val lineTotal: Double
+)
+
+@Entity
+data class LocalSettingsEntity(
+    @PrimaryKey val id: Int = 1,
+    val pointCode: String = "P01",
+    val storeName: String = "",
+    val storePhone: String = "",
+    val footerText: String = "",
+    val paperWidthMm: Int = 58,
+    val showQr: Boolean = true,
+    val isTaxEnabled: Boolean = false,
+    val printerName: String? = null,
+    val printerMac: String? = null,
+    val nextInvoiceSeq: Long = 1
+)
+
+@Entity(indices = [Index("status"), Index("createdAt")])
+data class SyncOutboxEntity(
+    @PrimaryKey val outboxId: String = UUID.randomUUID().toString(),
+    val entityType: String,
+    val entityUuid: String,
+    val payloadJson: String,
+    val status: String = "PENDING",
+    val retryCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
