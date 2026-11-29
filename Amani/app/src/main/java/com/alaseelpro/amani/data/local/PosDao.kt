@@ -76,6 +76,9 @@ abstract class PosDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertRemoteInvoiceItems(items: List<InvoiceItemEntity>)
 
+    @Query("UPDATE ProductEntity SET stockQty = stockQty - :quantity, updatedAt = :updatedAt WHERE productId = :productId")
+    abstract suspend fun decrementStockFromRemoteSale(productId: String, quantity: Int, updatedAt: Long): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertRemoteLedger(entry: CustomerLedgerEntity): Long
 
@@ -130,6 +133,13 @@ abstract class PosDao {
         val customer = findCustomer(invoice.customerId) ?: error("العميل غير موجود لاستقبال الفاتورة")
         check(insertRemoteInvoice(invoice) != -1L) { "تعذر إدراج الفاتورة القادمة من الفرع" }
         if (items.isNotEmpty()) insertRemoteInvoiceItems(items)
+        items.filter { it.productId != null }.forEach { item ->
+            require(item.quantity > 0.0 && item.quantity % 1.0 == 0.0) {
+                "كمية صنف المخزون المستلمة غير صحيحة"
+            }
+            // A branch-only product may not exist at P01; shared products are decremented centrally.
+            decrementStockFromRemoteSale(item.productId!!, item.quantity.toInt(), invoice.createdAt)
+        }
         if (invoice.paymentMethod == "CREDIT") {
             val nextBalance = customer.balance + invoice.total
             check(adjustCustomerBalance(customer.customerId, invoice.total, invoice.createdAt) == 1) {
@@ -352,7 +362,8 @@ abstract class PosDao {
                     .put("itemName", item.itemName)
                     .put("quantity", item.quantity)
                     .put("unitPrice", item.unitPrice)
-                    .put("lineTotal", item.lineTotal))
+                    .put("lineTotal", item.lineTotal)
+                    .put("productId", item.productId))
             }
         }
         val outbox = SyncOutboxEntity(
