@@ -81,7 +81,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 Text("البيع اليدوي", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("أنشئ فاتورة واربطها بعميل قبل الحفظ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("الضريبة 0.0", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         Card(Modifier.fillMaxWidth()) {
@@ -223,7 +222,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 AmountRow("المجموع الفرعي", subtotal)
                 AmountRow("الخصم", discount)
                 AmountRow("الإجمالي النهائي", total, emphasized = true)
-                Text("لا تُحتسب ضريبة في هذه المرحلة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
