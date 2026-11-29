@@ -290,13 +290,29 @@ class DirectMainPointServer(
 
 fun getDeviceIpv4Addresses(): List<String> {
     return try {
-        val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
-        interfaces.flatMap { network ->
-            if (!network.isUp || network.isLoopback) emptyList()
-            else Collections.list(network.inetAddresses).filterIsInstance<Inet4Address>()
-                .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-                .map(InetAddress::getHostAddress)
-        }.distinct().sorted()
+        val wifiIps = mutableListOf<String>()
+        val vpnIps = mutableListOf<String>()
+        val otherIps = mutableListOf<String>()
+
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+        for (intf in interfaces) {
+            if (!intf.isUp || intf.isLoopback) continue
+            val name = intf.name.lowercase()
+            if (name.contains("rmnet") || name.contains("ccmni") || name.contains("dummy") || name.contains("clat")) continue
+
+            for (addr in intf.inetAddresses) {
+                if (addr.isLoopbackAddress || addr !is Inet4Address) continue
+                val ip = addr.hostAddress ?: continue
+                if (ip.startsWith("192.0.0.") || ip.startsWith("169.254.")) continue
+
+                when {
+                    name.startsWith("wlan") || name.startsWith("ap") -> wifiIps.add(ip)
+                    ip.startsWith("100.") || name.startsWith("tun") -> vpnIps.add(ip)
+                    else -> otherIps.add(ip)
+                }
+            }
+        }
+        (wifiIps + vpnIps + otherIps).distinct()
     } catch (_: Exception) {
         emptyList()
     }
