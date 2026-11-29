@@ -253,7 +253,9 @@ private fun CustomerReceiptDialog(
 }
 
 @Composable
-private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosViewModel, onDismiss: () -> Unit) {\n    val context = LocalContext.current\n    var shareError by remember { mutableStateOf<String?>(null) }
+private fun CustomerStatementDialog(customer: CustomerEntity, viewModel: PosViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var shareError by remember { mutableStateOf<String?>(null) }
     val entries by viewModel.observeLedger(customer.customerId).collectAsState(initial = emptyList())
     val dateFormat = remember { SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("ar")) }
     AlertDialog(
