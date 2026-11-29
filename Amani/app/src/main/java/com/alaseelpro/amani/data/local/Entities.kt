@@ -6,7 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 
-@Entity(indices = [Index(value = ["barcode"], unique = true)])
+@Entity(indices = [Index("barcode")])
 data class ProductEntity(
     @PrimaryKey val productId: String = UUID.randomUUID().toString(),
     val name: String,
