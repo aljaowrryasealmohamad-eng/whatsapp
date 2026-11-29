@@ -53,7 +53,6 @@ data class ReceiptData(
 object ReceiptBitmapRenderer {
     private const val BLACK = Color.BLACK
     private const val WHITE = Color.WHITE
-    private const val MARGIN = 14
 
     fun render(data: ReceiptData): Bitmap {
         require(data.paperWidthMm == 58 || data.paperWidthMm == 80) { "Paper width must be 58mm or 80mm" }
@@ -113,7 +112,7 @@ object ReceiptBitmapRenderer {
             y += drawBlock(canvas, "هاتف المتجر: " + data.storePhone, leftX, y + 2, contentWidth, 21f, false, Layout.Alignment.ALIGN_CENTER)
         }
         val dateText = SimpleDateFormat("yyyy/MM/dd hh:mma", Locale.US).format(Date(data.createdAt))
-        y += drawBlock(canvas, dateText, MARGIN, y + 4, contentWidth, 19f, false, Layout.Alignment.ALIGN_CENTER) + 12
+        y += drawBlock(canvas, dateText, leftX, y + 4, contentWidth, 19f, false, Layout.Alignment.ALIGN_CENTER) + 12
 
         canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), rulePaint)
         y += 12
