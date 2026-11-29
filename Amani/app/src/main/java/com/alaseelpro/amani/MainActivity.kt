@@ -36,14 +36,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PosDatabase.getInstance(applicationContext)
-        setContent { AmaniApp() }
+        setContent { ArjwanAlkhairApp() }
     }
 }
 
 private data class TabItem(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 @Composable
-private fun AmaniApp() {
+private fun ArjwanAlkhairApp() {
     val tabs = listOf(
         TabItem("البيع اليدوي", Icons.Default.PointOfSale),
         TabItem("العملاء", Icons.Default.People),
@@ -71,7 +71,7 @@ private fun AmaniApp() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("الأصيل برو", style = MaterialTheme.typography.headlineMedium)
+                        Text("أرجوان الخير", style = MaterialTheme.typography.headlineMedium)
                         Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
                         Text(
                             listOf(
