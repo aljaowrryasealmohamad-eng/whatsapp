@@ -36,14 +36,17 @@ fun BranchPairingScreen(viewModel: PosViewModel) {
     var message by remember { mutableStateOf<String?>(null) }
 
     fun applyPairing(rawValue: String) {
-        val config = EncryptedChannelManager.parsePairingQr(rawValue.trim())
-        if (config == null ||
-            config.channelId.isBlank() ||
-            config.assignedPointCode.isBlank() ||
-            config.masterKeyBase64.isBlank() ||
-            config.transportEndpoint.isBlank() ||
-            config.transportToken.isBlank()
-        ) {
+        val config = EncryptedChannelManager.parsePairingQr(rawValue.trim())?.takeIf { parsed ->
+            runCatching {
+                parsed.channelId.isNotBlank() &&
+                    parsed.assignedPointCode.startsWith("P") &&
+                    parsed.assignedPointCode != "P01" &&
+                    parsed.masterKeyBase64.isNotBlank() &&
+                    parsed.transportEndpoint.isNotBlank() &&
+                    parsed.transportToken.isNotBlank()
+            }.getOrDefault(false)
+        }
+        if (config == null) {
             message = "كود الإقران غير صالح أو بيانات القناة غير مكتملة"
             busy = false
             return
