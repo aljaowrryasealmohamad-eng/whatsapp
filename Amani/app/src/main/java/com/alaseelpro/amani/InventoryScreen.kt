@@ -25,12 +25,15 @@ import java.util.Locale
 @Composable
 fun InventoryScreen(viewModel: PosViewModel) {
     val context = LocalContext.current
-    val products by viewModel.inventoryProducts.collectAsState()
+    val mainProducts by viewModel.inventoryProducts.collectAsState()
+    val branchProducts by viewModel.products.collectAsState()
+    val products = if (BuildConfig.IS_BRANCH_APP) branchProducts else mainProducts
     var editing by remember { mutableStateOf<ProductEntity?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var restockProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var scannedBarcode by remember { mutableStateOf<String?>(null) }
+    var inventoryQuery by remember { mutableStateOf("") }
 
     fun scanBarcode(onScanned: (String) -> Unit) {
         GmsBarcodeScanning.getClient(context).startScan()
@@ -41,15 +44,40 @@ fun InventoryScreen(viewModel: PosViewModel) {
     }
 
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (BuildConfig.IS_BRANCH_APP) {
+            OutlinedTextField(
+                value = inventoryQuery,
+                onValueChange = {
+                    inventoryQuery = it
+                    viewModel.setProductSearchQuery(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("بحث باسم الصنف أو الباركود") },
+                singleLine = true
+            )
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Inventory2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("المخزون", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            IconButton(onClick = { scanBarcode { scannedBarcode = it; editing = null; showEditor = true } }) {
+            IconButton(onClick = {
+                scanBarcode { code ->
+                    if (BuildConfig.IS_BRANCH_APP) {
+                        inventoryQuery = code
+                        viewModel.setProductSearchQuery(code)
+                    } else {
+                        scannedBarcode = code
+                        editing = null
+                        showEditor = true
+                    }
+                }
+            }) {
                 Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود")
             }
-            Button(onClick = { editing = null; scannedBarcode = null; showEditor = true }) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Text("إضافة صنف")
+            if (!BuildConfig.IS_BRANCH_APP) {
+                Button(onClick = { editing = null; scannedBarcode = null; showEditor = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("إضافة صنف")
+                }
             }
         }
         Text("عدد الأصناف المسجلة: ${products.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -72,17 +100,19 @@ fun InventoryScreen(viewModel: PosViewModel) {
                             Text("الباركود: ${product.barcode ?: "غير مسجل"}", style = MaterialTheme.typography.bodySmall)
                             Text("السعر: ${String.format(Locale.US, "%,.2f ر.س", product.price)}", style = MaterialTheme.typography.bodySmall)
                             if (low) Text("تنبيه: الكمية عند حد التنبيه أو أقل (${product.minStockAlert})", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { restockProduct = product }, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.Restore, contentDescription = null)
-                                    Text("+ توريد كمية")
-                                }
-                                OutlinedButton(onClick = { editing = product; scannedBarcode = null; showEditor = true }, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.Edit, contentDescription = null)
-                                    Text("تعديل")
-                                }
-                                IconButton(onClick = { viewModel.deleteProduct(product.productId) { result -> feedback = result.fold({ "تم تعطيل الصنف" }, { it.message ?: "تعذر حذف الصنف" }) } }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "تعطيل الصنف", tint = MaterialTheme.colorScheme.error)
+                            if (!BuildConfig.IS_BRANCH_APP) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = { restockProduct = product }, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.Restore, contentDescription = null)
+                                        Text("+ توريد كمية")
+                                    }
+                                    OutlinedButton(onClick = { editing = product; scannedBarcode = null; showEditor = true }, modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.Edit, contentDescription = null)
+                                        Text("تعديل")
+                                    }
+                                    IconButton(onClick = { viewModel.deleteProduct(product.productId) { result -> feedback = result.fold({ "تم تعطيل الصنف" }, { it.message ?: "تعذر حذف الصنف" }) } }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "تعطيل الصنف", tint = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
@@ -93,7 +123,7 @@ fun InventoryScreen(viewModel: PosViewModel) {
         feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
     }
 
-    if (showEditor) {
+    if (!BuildConfig.IS_BRANCH_APP && showEditor) {
         ProductEditorDialog(
             initial = editing,
             initialBarcode = scannedBarcode,
@@ -118,7 +148,7 @@ fun InventoryScreen(viewModel: PosViewModel) {
         )
     }
 
-    restockProduct?.let { product ->
+    if (!BuildConfig.IS_BRANCH_APP) restockProduct?.let { product ->
         var quantity by remember(product.productId) { mutableStateOf("1") }
         AlertDialog(
             onDismissRequest = { restockProduct = null },
