@@ -45,6 +45,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     val invoices: StateFlow<List<InvoiceEntity>> = dao.observeInvoices()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val pendingInvoiceSyncCount: StateFlow<Int> = dao.observePendingInvoiceCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val pendingSyncCount: StateFlow<Int> = dao.observePendingOutboxCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
