@@ -101,6 +101,18 @@ abstract class PosDao {
     @Query("SELECT * FROM branches WHERE pointCode = :pointCode LIMIT 1")
     abstract suspend fun getBranch(pointCode: String): BranchEntity?
 
+    @Query("DELETE FROM branches WHERE pointCode = :pointCode")
+    abstract suspend fun deleteBranch(pointCode: String)
+
+    @Query("DELETE FROM branches")
+    abstract suspend fun deleteAllBranches()
+
+    @Transaction
+    open suspend fun rotateChannel(settings: LocalSettingsEntity, clearExistingBranches: Boolean) {
+        if (clearExistingBranches) deleteAllBranches()
+        check(updateSettings(settings) == 1) { "تعذر حفظ القناة الجديدة" }
+    }
+
     @Transaction
     open suspend fun applyRemoteCustomer(customer: CustomerEntity, openingBalance: Double = 0.0) {
         val existing = findCustomer(customer.customerId)

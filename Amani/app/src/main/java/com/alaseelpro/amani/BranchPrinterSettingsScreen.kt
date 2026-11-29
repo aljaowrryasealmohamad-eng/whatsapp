@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Snackbar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,14 +86,24 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                     Text("حالة المزامنة", style = MaterialTheme.typography.titleMedium)
                     Text("رمز الفرع: ${current.pointCode}")
                     Text("الفواتير والسندات المعلقة: $pendingCount")
+                    Text("عنوان الرئيسي: ${current.transportEndpoint.ifBlank { "غير مضبوط" }}")
+                    if (current.lastSyncError.isNotBlank()) Text("آخر خطأ مزامنة: ${current.lastSyncError}", color = MaterialTheme.colorScheme.error)
                     Text(
                         if (current.lastSyncAt > 0L) "آخر مزامنة: " + java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("ar")).format(java.util.Date(current.lastSyncAt))
                         else "لم تكتمل مزامنة ناجحة بعد"
                     )
-                    Button(
-                        onClick = { EncryptedSyncWorker.enqueueImmediateSync(context); message = "تم طلب المزامنة الآن" },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("مزامنة الآن") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            viewModel.syncNowDirect { result ->
+                                message = result.fold({ it }, { "فشلت المزامنة: ${it.localizedMessage ?: "خطأ غير معروف"}" })
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("مزامنة الآن") }
+                        OutlinedButton(onClick = {
+                            viewModel.testConnectionToMain { result ->
+                                message = result.fold({ it }, { "فشل الاتصال: ${it.localizedMessage ?: "خطأ غير معروف"}" })
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("اختبار الاتصال بالرئيسي") }
+                    }
                     OutlinedButton(onClick = { showPairing = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("إعادة مسح QR / تغيير ارتباط الفرع")
                     }
@@ -170,7 +181,7 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                     }, modifier = Modifier.fillMaxWidth()) { Text("حفظ إعدادات الطابعة") }
                 }
             }
-            message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            message?.let { Snackbar { Text(it) } }
         }
     }
 }

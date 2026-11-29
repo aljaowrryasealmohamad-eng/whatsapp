@@ -1,0 +1,301 @@
+package com.alaseelpro.amani.sync.direct
+
+import android.util.Log
+import com.alaseelpro.amani.data.local.CustomerEntity
+import com.alaseelpro.amani.data.local.CustomerLedgerEntity
+import com.alaseelpro.amani.data.local.InvoiceEntity
+import com.alaseelpro.amani.data.local.InvoiceItemEntity
+import com.alaseelpro.amani.data.local.PosDatabase
+import com.alaseelpro.amani.data.local.BranchEntity
+import com.alaseelpro.amani.sync.channel.AesGcmCrypto
+import com.alaseelpro.amani.sync.channel.EncryptedEnvelope
+import com.alaseelpro.amani.sync.channel.SyncMessageType
+import com.alaseelpro.amani.sync.channel.SyncPacket
+import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.Collections
+
+class DirectMainPointServer(
+    context: android.content.Context,
+    private val scope: CoroutineScope,
+    private val port: Int = 8765
+) {
+    private val dao = PosDatabase.getInstance(context.applicationContext).posDao()
+    private val gson = Gson()
+    @Volatile private var serverSocket: ServerSocket? = null
+    private var acceptJob: Job? = null
+
+    fun start() {
+        if (acceptJob?.isActive == true) return
+        acceptJob = scope.launch(Dispatchers.IO) {
+            try {
+                val server = ServerSocket()
+                server.reuseAddress = true
+                server.bind(InetSocketAddress(port))
+                serverSocket = server
+                while (isActive) {
+                    val client = server.accept()
+                    scope.launch(Dispatchers.IO) { handleClient(client) }
+                }
+            } catch (error: Exception) {
+                if (isActive) Log.e(TAG, "Direct server stopped unexpectedly", error)
+            } finally {
+                runCatching { serverSocket?.close() }
+                serverSocket = null
+            }
+        }
+    }
+
+    fun stop() {
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        acceptJob?.cancel()
+        acceptJob = null
+    }
+
+    private suspend fun handleClient(socket: Socket) = withContext(Dispatchers.IO) {
+        socket.use { client ->
+            client.soTimeout = 30_000
+            val body = readRequestBody(client)
+            val response = try {
+                processRequest(JSONObject(body))
+            } catch (error: SecurityException) {
+                JSONObject().put("ok", false).put("error", error.message ?: "Unauthorized")
+            } catch (error: Exception) {
+                Log.w(TAG, "Rejected direct sync request", error)
+                JSONObject().put("ok", false).put("error", error.message ?: "Invalid request")
+            }
+            val bytes = response.toString().toByteArray(Charsets.UTF_8)
+            val header = ("HTTP/1.1 200 OK\r\n" +
+                "Content-Type: application/json; charset=utf-8\r\n" +
+                "Content-Length: " + bytes.size + "\r\n" +
+                "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
+            client.getOutputStream().apply { write(header); write(bytes); flush() }
+        }
+    }
+
+    private fun readRequestBody(socket: Socket): String {
+        val input = BufferedInputStream(socket.getInputStream())
+        fun line(): String {
+            val out = ByteArrayOutputStream()
+            var previous = -1
+            while (true) {
+                val value = input.read()
+                if (value == -1) error("Incomplete HTTP request")
+                if (previous == 13 && value == 10) break
+                if (previous >= 0) out.write(previous)
+                previous = value
+                require(out.size() < 16_384) { "HTTP header is too large" }
+            }
+            return out.toString(Charsets.US_ASCII.name())
+        }
+        val requestLine = line()
+        require(requestLine.startsWith("POST ")) { "Only HTTP POST is supported" }
+        var contentLength = -1
+        while (true) {
+            val header = line()
+            if (header.isEmpty()) break
+            if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                contentLength = header.substringAfter(":").trim().toIntOrNull() ?: -1
+            }
+        }
+        require(contentLength in 1..10_000_000) { "Invalid HTTP content length" }
+        val body = ByteArray(contentLength)
+        var offset = 0
+        while (offset < contentLength) {
+            val count = input.read(body, offset, contentLength - offset)
+            if (count <= 0) error("Incomplete HTTP body")
+            offset += count
+        }
+        return String(body, Charsets.UTF_8)
+    }
+
+    private suspend fun processRequest(request: JSONObject): JSONObject {
+        val settings = dao.getSettings() ?: throw SecurityException("Local settings are unavailable")
+        if (!settings.isMainPoint || settings.pointCode != "P01") throw SecurityException("This device is not the P01 main point")
+        val suppliedToken = request.optString("token")
+        val tokenMatches = MessageDigest.isEqual(
+            suppliedToken.toByteArray(Charsets.UTF_8),
+            settings.transportToken.toByteArray(Charsets.UTF_8)
+        )
+        if (settings.transportToken.isBlank() || !tokenMatches) throw SecurityException("Invalid transport token")
+        if (request.optString("channelId") != settings.channelId || settings.channelId.isBlank()) {
+            throw SecurityException("Invalid channel")
+        }
+        return when (request.optString("action")) {
+            "PUSH_ENVELOPES" -> {
+                val array = request.optJSONArray("envelopes") ?: JSONArray()
+                for (index in 0 until array.length()) {
+                    val envelope = gson.fromJson(array.getJSONObject(index).toString(), EncryptedEnvelope::class.java)
+                    acceptEnvelope(envelope, settings.channelId, settings.channelMasterKey)
+                }
+                JSONObject().put("ok", true)
+            }
+            "PULL_ENVELOPES" -> {
+                val receiver = request.optString("receiverPointCode")
+                require(receiver.startsWith("P") && receiver != "P01") { "Invalid receiver point code" }
+                val branch = dao.getBranch(receiver)
+                require(branch?.isActive == true) { "Branch is not registered or inactive" }
+                val packet = SyncPacket(
+                    type = SyncMessageType.MASTER_SNAPSHOT,
+                    senderPointCode = settings.pointCode,
+                    targetPointCode = receiver,
+                    payloadJson = gson.toJson(mapOf(
+                        "products" to dao.getAllProductsOnce(),
+                        "customers" to dao.getAllCustomersOnce()
+                    ))
+                )
+                val aad = settings.channelId + "|" + packet.senderPointCode + "|" +
+                    packet.targetPointCode + "|" + packet.packetId
+                val encrypted = AesGcmCrypto.encrypt(gson.toJson(packet), settings.channelMasterKey, aad)
+                val envelope = EncryptedEnvelope(
+                    envelopeId = packet.packetId,
+                    channelId = settings.channelId,
+                    senderPointCode = packet.senderPointCode,
+                    targetPointCode = packet.targetPointCode,
+                    ivBase64 = encrypted.first,
+                    cipherTextBase64 = encrypted.second
+                )
+                dao.updateBranchLastSync(receiver, System.currentTimeMillis())
+                JSONObject().put("ok", true).put("envelopes", JSONArray().put(JSONObject(gson.toJson(envelope))))
+            }
+            "ACK_ENVELOPES" -> JSONObject().put("ok", true)
+            else -> JSONObject().put("ok", false).put("error", "Unsupported action")
+        }
+    }
+
+    private suspend fun acceptEnvelope(envelope: EncryptedEnvelope, channelId: String, masterKey: String) {
+        require(envelope.channelId == channelId) { "Envelope channel mismatch" }
+        require(envelope.targetPointCode == "P01") { "Envelope target mismatch" }
+        require(envelope.senderPointCode.startsWith("P") && envelope.senderPointCode != "P01") {
+            "Invalid sender point code"
+        }
+        val branch = dao.getBranch(envelope.senderPointCode)
+        require(branch?.isActive == true) { "Sender branch is not registered or active" }
+        val aad = envelope.channelId + "|" + envelope.senderPointCode + "|" +
+            envelope.targetPointCode + "|" + envelope.envelopeId
+        val plain = AesGcmCrypto.decrypt(envelope.cipherTextBase64, envelope.ivBase64, masterKey, aad)
+        val packet = gson.fromJson(plain, SyncPacket::class.java)
+        require(packet.packetId == envelope.envelopeId &&
+            packet.senderPointCode == envelope.senderPointCode &&
+            packet.targetPointCode == envelope.targetPointCode) { "Encrypted packet identity mismatch" }
+
+        when (packet.type) {
+            SyncMessageType.INVOICE_PUSH -> acceptInvoice(packet)
+            SyncMessageType.PAYMENT_PUSH -> acceptPayment(packet)
+            SyncMessageType.CUSTOMER_PUSH -> acceptCustomer(packet)
+            else -> error("Packet type is not accepted by the main point")
+        }
+        dao.updateBranchLastSync(envelope.senderPointCode, System.currentTimeMillis())
+    }
+
+    private suspend fun acceptCustomer(packet: SyncPacket) {
+        val data = JSONObject(packet.payloadJson)
+        val id = data.getString("customerId")
+        val updated = data.optLong("updatedAt", packet.createdAt)
+        val customer = CustomerEntity(
+            customerId = id,
+            name = data.optString("name"),
+            phone = data.optString("phone").takeIf { it.isNotBlank() && it != "null" },
+            creditLimit = data.optDouble("creditLimit", 0.0),
+            balance = data.optDouble("balance", 0.0),
+            updatedAt = updated
+        )
+        dao.applyRemoteCustomer(customer, customer.balance)
+    }
+
+    private suspend fun acceptInvoice(packet: SyncPacket) {
+        val data = JSONObject(packet.payloadJson)
+        val customerId = data.getString("customerId")
+        if (dao.findCustomer(customerId) == null) {
+            dao.applyRemoteCustomer(CustomerEntity(
+                customerId = customerId,
+                name = data.optString("customerName", "عميل فرع"),
+                phone = data.optString("customerPhone").takeIf { it.isNotBlank() && it != "null" },
+                updatedAt = packet.createdAt
+            ))
+        }
+        val invoiceId = data.getString("invoiceUuid")
+        if (dao.invoiceExists(invoiceId)) return
+        val invoice = InvoiceEntity(
+            invoiceUuid = invoiceId,
+            invoiceNumber = data.getString("invoiceNumber"),
+            pointCode = packet.senderPointCode,
+            customerId = customerId,
+            customerName = data.optString("customerName"),
+            customerPhone = data.optString("customerPhone").takeIf { it.isNotBlank() && it != "null" },
+            paymentMethod = data.getString("paymentMethod"),
+            subtotal = data.optDouble("subtotal"),
+            discount = data.optDouble("discount"),
+            taxRate = data.optDouble("taxRate"),
+            taxAmount = data.optDouble("taxAmount"),
+            total = data.getDouble("total"),
+            qrPayload = null,
+            createdAt = data.optLong("createdAt", packet.createdAt),
+            syncStatus = "SYNCED"
+        )
+        val itemArray = data.optJSONArray("items") ?: JSONArray()
+        val items = (0 until itemArray.length()).map { index ->
+            val item = itemArray.getJSONObject(index)
+            InvoiceItemEntity(
+                invoiceUuid = invoiceId,
+                itemName = item.optString("itemName"),
+                quantity = item.optDouble("quantity"),
+                unitPrice = item.optDouble("unitPrice"),
+                lineTotal = item.optDouble("lineTotal"),
+                productId = item.optString("productId").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+        dao.saveRemoteInvoiceAtomically(invoice, items)
+    }
+
+    private suspend fun acceptPayment(packet: SyncPacket) {
+        val data = JSONObject(packet.payloadJson)
+        val receiptId = data.optString("receiptId", packet.packetId)
+        val entry = CustomerLedgerEntity(
+            ledgerId = receiptId,
+            customerId = data.getString("customerId"),
+            createdAt = data.optLong("createdAt", packet.createdAt),
+            description = "سند قبض",
+            credit = data.getDouble("amount"),
+            balanceAfter = data.optDouble("balanceAfter"),
+            paymentMethod = data.optString("paymentMethod").takeIf { it.isNotBlank() },
+            note = data.optString("note").takeIf { it.isNotBlank() && it != "null" }
+        )
+        dao.saveRemotePaymentAtomically(entry)
+    }
+
+    companion object {
+        private const val TAG = "DirectMainPointServer"
+    }
+}
+
+fun getDeviceIpv4Addresses(): List<String> {
+    return try {
+        val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+        interfaces.flatMap { network ->
+            if (!network.isUp || network.isLoopback) emptyList()
+            else Collections.list(network.inetAddresses).filterIsInstance<Inet4Address>()
+                .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                .map(InetAddress::getHostAddress)
+        }.distinct().sorted()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}

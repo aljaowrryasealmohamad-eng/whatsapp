@@ -10,7 +10,7 @@ import java.util.UUID
 
 @Database(
     entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class, BranchEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -65,11 +65,17 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN lastSyncError TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile private var INSTANCE: PosDatabase? = null
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

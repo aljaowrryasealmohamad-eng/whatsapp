@@ -39,19 +39,24 @@ class EncryptedChannelManager(
         for (env in incoming) {
             if (env.channelId != channelId || env.targetPointCode != localPointCode) continue
             val aad = env.channelId + "|" + env.senderPointCode + "|" + env.targetPointCode + "|" + env.envelopeId
-            val decrypted = runCatching {
+            val decrypted = try {
                 AesGcmCrypto.decrypt(env.cipherTextBase64, env.ivBase64, masterKeyBase64, aad)
-            }.getOrNull() ?: continue
-
-            val packet = runCatching { gson.fromJson(decrypted, SyncPacket::class.java) }.getOrNull()
-            if (packet != null &&
-                packet.packetId == env.envelopeId &&
-                packet.senderPointCode == env.senderPointCode &&
-                packet.targetPointCode == env.targetPointCode
-            ) {
-                validPackets.add(packet)
-                validIds.add(env.envelopeId)
+            } catch (error: Exception) {
+                throw IllegalStateException("تعذر فك تشفير بيانات القناة؛ تحقق من مفتاح القناة", error)
             }
+
+            val packet = try {
+                gson.fromJson(decrypted, SyncPacket::class.java)
+            } catch (error: Exception) {
+                throw IllegalStateException("تعذر تحليل الحزمة بعد فك تشفيرها", error)
+            }
+            require(packet != null && packet.packetId == env.envelopeId &&
+                packet.senderPointCode == env.senderPointCode &&
+                packet.targetPointCode == env.targetPointCode) {
+                "هوية الحزمة المشفرة لا تطابق بيانات الغلاف"
+            }
+            validPackets.add(packet)
+            validIds.add(env.envelopeId)
         }
         return validPackets to validIds
     }

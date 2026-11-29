@@ -42,7 +42,10 @@ class HttpRelayTransport(
                 "envelopes" to envelopes
             )
         )
-        return res.get("ok")?.asBoolean == true
+        check(res.get("ok")?.asBoolean == true) {
+            res.get("error")?.asString ?: "رفضت النقطة الرئيسية استقبال حزمة المزامنة"
+        }
+        return true
     }
 
     override suspend fun pullPendingEnvelopes(receiverPointCode: String): List<EncryptedEnvelope> {
@@ -69,18 +72,32 @@ class HttpRelayTransport(
                 "envelopeIds" to envelopeIds
             )
         )
-        return res.get("ok")?.asBoolean == true
+        check(res.get("ok")?.asBoolean == true) {
+            res.get("error")?.asString ?: "رفضت النقطة الرئيسية تأكيد استلام الحزم"
+        }
+        return true
+    }
+
+    suspend fun testConnection(): String {
+        val response = post(mapOf("token" to transportToken, "channelId" to channelId, "action" to "PING"))
+        check(response.get("ok")?.asBoolean == true) {
+            response.get("error")?.asString ?: "رفضت النقطة الرئيسية اختبار الاتصال"
+        }
+        val pointCode = response.get("pointCode")?.asString.orEmpty()
+        check(pointCode == "P01") { "استجاب جهاز غير متوقع بدلاً من النقطة الرئيسية P01" }
+        return pointCode
     }
 
     private suspend fun post(body: Map<String, Any?>): JsonObject = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(endpointUrl)
+            .header("Connection", "close")
             .post(gson.toJson(body).toRequestBody(jsonMedia))
             .build()
         client.newCall(req).execute().use { response ->
-            if (!response.isSuccessful) error("Transport HTTP ${response.code}")
-            val raw = response.body?.string() ?: "{}"
-            gson.fromJson(raw, JsonObject::class.java) ?: JsonObject()
+            if (!response.isSuccessful) error("فشل اتصال النقل: HTTP ${response.code}")
+            val raw = response.body?.string() ?: error("استجابة الرئيسي فارغة")
+            gson.fromJson(raw, JsonObject::class.java) ?: error("استجابة الرئيسي ليست JSON صالحاً")
         }
     }
 }

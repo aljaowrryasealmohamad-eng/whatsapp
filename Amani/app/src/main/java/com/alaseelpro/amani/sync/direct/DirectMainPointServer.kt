@@ -45,9 +45,10 @@ class DirectMainPointServer(
         if (acceptJob?.isActive == true) return
         acceptJob = scope.launch(Dispatchers.IO) {
             try {
-                val server = ServerSocket()
-                server.reuseAddress = true
-                server.bind(InetSocketAddress(port))
+                val server = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress("0.0.0.0", port))
+                }
                 serverSocket = server
                 while (isActive) {
                     val client = server.accept()
@@ -139,6 +140,7 @@ class DirectMainPointServer(
             throw SecurityException("Invalid channel")
         }
         return when (request.optString("action")) {
+            "PING" -> JSONObject().put("ok", true).put("pointCode", "P01")
             "PUSH_ENVELOPES" -> {
                 val array = request.optJSONArray("envelopes") ?: JSONArray()
                 for (index in 0 until array.length()) {

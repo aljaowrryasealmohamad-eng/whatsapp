@@ -56,6 +56,9 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     var printerName by remember(settings?.id) { mutableStateOf(settings?.printerName.orEmpty()) }
     var paperWidth by remember(settings?.id) { mutableIntStateOf(settings?.paperWidthMm ?: 58) }
     var busy by remember { mutableStateOf(false) }
+    var showRotateConfirmation by remember { mutableStateOf(false) }
+    var clearExistingBranches by remember { mutableStateOf(false) }
+    var branchPendingDeletion by remember { mutableStateOf<BranchEntity?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -282,15 +285,8 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                 } else {
                     Text("القناة: " + current.channelId, style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = {
-                        val next = current.copy(
-                            channelId = EncryptedChannelManager.createNewChannelId(),
-                            channelMasterKey = AesGcmCrypto.generateChannelKeyBase64(),
-                            transportToken = EncryptedChannelManager.generateTransportToken(),
-                            transportEndpoint = endpoint.trim()
-                        )
-                        viewModel.saveLocalSettings(next) {
-                            it.onSuccess { message = "تم استبدال القناة؛ يجب إعادة إقران الفروع" }.onFailure { message = it.message }
-                        }
+                        clearExistingBranches = false
+                        showRotateConfirmation = true
                     }, modifier = Modifier.fillMaxWidth()) { Text("تدوير القناة وإنشاء مفتاح جديد") }
                     OutlinedTextField(branchName, { branchName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("اسم الفرع الجديد") }, singleLine = true)
                     Button(enabled = !busy, onClick = {
@@ -298,8 +294,7 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                         else if (!current.directServerEnabled) message = "شغّل استقبال الفروع قبل إنشاء رمز الإقران"
                         else if (endpoint.isBlank() || current.channelId.isBlank()) message = "أكمل إعداد القناة والعنوان أولاً"
                         else {
-                            val maxCode = branches.mapNotNull { it.pointCode.removePrefix("P").toIntOrNull() }.maxOrNull() ?: 1
-                            val code = "P" + (maxCode + 1).toString().padStart(2, '0')
+                            val code = viewModel.nextBranchPointCode(branches)
                             val qr = EncryptedChannelManager.createBranchPairingQr(
                                 current.channelId, code, branchName.trim(), current.channelMasterKey,
                                 endpoint.trim(), current.transportToken
@@ -330,6 +325,16 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    runCatching { viewModel.getPairingQrForBranch(branch) }
+                                        .onSuccess { pairingQr = it }
+                                        .onFailure { message = it.localizedMessage }
+                                }) { Text("عرض QR") }
+                                TextButton(onClick = { branchPendingDeletion = branch }) {
+                                    Text("حذف", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         }
                         HorizontalDivider()
                     }
@@ -371,6 +376,50 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
+    }
+
+    if (showRotateConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showRotateConfirmation = false },
+            title = { Text("تأكيد تدوير القناة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("سيتم إنشاء قناة ومفتاح جديدين، ويجب إعادة إقران الأجهزة الفرعية.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = clearExistingBranches, onCheckedChange = { clearExistingBranches = it })
+                        Text("حذف قائمة الفروع القديمة غير المتصلة أيضاً")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRotateConfirmation = false
+                    viewModel.rotateChannel(clearExistingBranches) { result ->
+                        result.onSuccess { message = "تم تدوير القناة بنجاح" }
+                            .onFailure { message = it.localizedMessage ?: "تعذر تدوير القناة" }
+                    }
+                }) { Text("تأكيد التدوير") }
+            },
+            dismissButton = { TextButton(onClick = { showRotateConfirmation = false }) { Text("إلغاء") } }
+        )
+    }
+
+    branchPendingDeletion?.let { branch ->
+        AlertDialog(
+            onDismissRequest = { branchPendingDeletion = null },
+            title = { Text("حذف الفرع ${branch.pointCode}؟") },
+            text = { Text("سيُحذف سجل الفرع من القائمة فقط، وستبقى فواتيره التاريخية محفوظة.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    branchPendingDeletion = null
+                    viewModel.deleteBranch(branch.pointCode) { result ->
+                        result.onSuccess { message = "تم حذف سجل الفرع ${branch.pointCode}" }
+                            .onFailure { message = it.localizedMessage ?: "تعذر حذف الفرع" }
+                    }
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { branchPendingDeletion = null }) { Text("إلغاء") } }
+        )
     }
 
     pairingQr?.let { qr ->

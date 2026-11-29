@@ -12,6 +12,11 @@ import com.alaseelpro.amani.data.local.InvoiceItemEntity
 import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
+import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
+import com.alaseelpro.amani.sync.channel.HttpRelayTransport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import com.alaseelpro.amani.data.local.ProductEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -85,6 +90,73 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun observeBranchSalesTotal(pointCode: String) = dao.observeBranchSalesTotal(pointCode)
     fun saveBranch(branch: BranchEntity, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch { runCatching { dao.upsertBranch(branch) }.also(onResult) }
+    }
+
+    fun deleteBranch(pointCode: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { onResult(runCatching { dao.deleteBranch(pointCode) }) }
+    }
+
+    fun nextBranchPointCode(branches: List<BranchEntity>): String {
+        val usedCodes = branches.map { it.pointCode }.toSet()
+        var nextNum = 2
+        while (usedCodes.contains("P" + String.format(Locale.US, "%02d", nextNum))) nextNum++
+        return "P" + String.format(Locale.US, "%02d", nextNum)
+    }
+
+    fun getPairingQrForBranch(branch: BranchEntity): String {
+        val current = settings.value ?: error("إعدادات النقطة الرئيسية غير جاهزة")
+        check(current.isMainPoint && current.channelId.isNotBlank() && current.channelMasterKey.isNotBlank() &&
+            current.transportToken.isNotBlank() && current.transportEndpoint.isNotBlank()) {
+            "أنشئ القناة واحفظ عنوان الاتصال أولاً"
+        }
+        return EncryptedChannelManager.createBranchPairingQr(
+            current.channelId, branch.pointCode, branch.branchName, current.channelMasterKey,
+            current.transportEndpoint, current.transportToken
+        )
+    }
+
+    fun rotateChannel(clearExistingBranches: Boolean, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val current = dao.getSettings() ?: error("إعدادات النقطة الرئيسية غير موجودة")
+                check(current.isMainPoint) { "تدوير القناة متاح من النقطة الرئيسية فقط" }
+                val rotated = current.copy(
+                    channelId = EncryptedChannelManager.createNewChannelId(),
+                    channelMasterKey = com.alaseelpro.amani.sync.channel.AesGcmCrypto.generateChannelKeyBase64(),
+                    transportToken = EncryptedChannelManager.generateTransportToken()
+                )
+                dao.rotateChannel(rotated, clearExistingBranches)
+            }
+            onResult(result)
+        }
+    }
+
+    fun syncNowDirect(onResult: (Result<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { EncryptedSyncWorker.syncNow(getApplication()) }
+                "اكتملت المزامنة المباشرة بنجاح"
+            }
+            onResult(result)
+        }
+    }
+
+    fun testConnectionToMain(onResult: (Result<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val current = dao.getSettings() ?: error("إعدادات الفرع غير موجودة")
+                    check(!current.isMainPoint) { "اختبار الاتصال بالرئيسي متاح من الفرع فقط" }
+                    check(current.transportEndpoint.isNotBlank()) { "عنوان transportEndpoint غير محفوظ" }
+                    check(current.transportToken.isNotBlank() && current.channelId.isNotBlank()) {
+                        "بيانات مصادقة القناة ناقصة؛ أعد إقران الفرع"
+                    }
+                    HttpRelayTransport(current.transportEndpoint, current.transportToken, current.channelId).testConnection()
+                }
+                "الاتصال بالرئيسي ناجح ✓"
+            }
+            onResult(result)
+        }
     }
     fun saveLocalSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch { runCatching { check(dao.updateSettings(settings) == 1) { "تعذر حفظ الإعدادات" } }.also(onResult) }
