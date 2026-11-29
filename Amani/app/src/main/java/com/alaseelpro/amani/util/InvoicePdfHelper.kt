@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.pdf.PdfDocument
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -45,9 +47,11 @@ object InvoicePdfHelper {
         val bitmap = ReceiptBitmapRenderer.render(data, renderScale = 2.0f)
         val document = PdfDocument()
         try {
-            val pageInfo = PdfDocument.PageInfo.Builder(bitmap.width, bitmap.height, 1).create()
+            val pageWidth = (settings.paperWidthMm * 72f / 25.4f).toInt().coerceAtLeast(1)
+            val pageHeight = (pageWidth * bitmap.height.toFloat() / bitmap.width).toInt().coerceAtLeast(1)
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
             val page = document.startPage(pageInfo)
-            page.canvas.drawBitmap(bitmap, 0f, 0f, null)
+            page.canvas.drawBitmap(bitmap, null, RectF(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
             document.finishPage(page)
             val directory = File(context.cacheDir, "invoices").apply { mkdirs() }
             val safeNumber = invoice.invoiceNumber.replace(Regex("[^A-Za-z0-9._-]"), "_")
