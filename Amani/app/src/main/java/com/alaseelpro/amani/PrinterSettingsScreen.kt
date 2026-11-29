@@ -56,9 +56,6 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     var printerName by remember(settings?.id) { mutableStateOf(settings?.printerName.orEmpty()) }
     var paperWidth by remember(settings?.id) { mutableIntStateOf(settings?.paperWidthMm ?: 58) }
     var busy by remember { mutableStateOf(false) }
-    var showRotateConfirmation by remember { mutableStateOf(false) }
-    var clearExistingBranches by remember { mutableStateOf(false) }
-    var branchPendingDeletion by remember { mutableStateOf<BranchEntity?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -200,6 +197,9 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
     var pairingQr by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var showRotateConfirmation by remember { mutableStateOf(false) }
+    var clearExistingBranches by remember { mutableStateOf(false) }
+    var branchPendingDeletion by remember { mutableStateOf<BranchEntity?>(null) }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val updated = current.copy(directServerEnabled = true, transportEndpoint = endpoint.trim())
