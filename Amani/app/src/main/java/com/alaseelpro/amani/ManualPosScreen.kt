@@ -449,7 +449,7 @@ private fun NewCustomerInlineDialog(
 
 
 @Composable
-private fun ReceiptPreviewDialog(
+fun ReceiptPreviewDialog(
     bitmap: Bitmap,
     printerMac: String?,
     onDismiss: () -> Unit
