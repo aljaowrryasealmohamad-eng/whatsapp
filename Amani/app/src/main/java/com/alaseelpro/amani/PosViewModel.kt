@@ -7,6 +7,7 @@ import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerSummary
 import com.alaseelpro.amani.data.local.InvoiceEntity
 import com.alaseelpro.amani.data.local.InvoiceLineInput
+import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.data.local.ProductEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,12 +29,24 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     val allCustomers: StateFlow<List<CustomerEntity>> = dao.observeCustomers("")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val settings: StateFlow<LocalSettingsEntity?> = dao.observeSettings()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val products: StateFlow<List<ProductEntity>> = productSearchQuery
         .flatMapLatest { dao.observeProducts(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val customerSummary: StateFlow<CustomerSummary> = dao.observeCustomerSummary()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomerSummary(0.0, 0, 0))
+
+    fun savePrinterSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                require(settings.paperWidthMm == 58 || settings.paperWidthMm == 80) { "مقاس الورق غير صالح" }
+                check(dao.updateSettings(settings) == 1) { "تعذر حفظ إعدادات الطابعة" }
+            }.also(onResult)
+        }
+    }
 
     fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
     fun setProductSearchQuery(value: String) { productSearchQuery.value = value.trim() }

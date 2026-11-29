@@ -69,7 +69,7 @@ private fun ArjwanAlkhairApp() {
                     when (selectedTab) {
                         0 -> ManualPosScreen(posViewModel)
                         1 -> CustomerAccountsScreen(posViewModel)
-                        else -> Column(
+                        2 -> Column(
                             Modifier.fillMaxSize().padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -81,6 +81,7 @@ private fun ArjwanAlkhairApp() {
                                 Modifier.padding(top = 12.dp)
                             )
                         }
+                        3 -> PrinterSettingsScreen(posViewModel)
                     }
                 }
             }

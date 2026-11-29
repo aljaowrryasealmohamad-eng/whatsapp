@@ -254,4 +254,8 @@ abstract class PosDao {
     @Query("SELECT * FROM CustomerEntity ORDER BY name") abstract suspend fun getCustomers(): List<CustomerEntity>
     @Query("SELECT * FROM InvoiceEntity ORDER BY createdAt DESC") abstract suspend fun getInvoices(): List<InvoiceEntity>
     @Query("SELECT * FROM LocalSettingsEntity WHERE id = 1") abstract suspend fun getSettings(): LocalSettingsEntity?
+
+    @Query("SELECT * FROM LocalSettingsEntity WHERE id = 1") abstract fun observeSettings(): Flow<LocalSettingsEntity?>
+
+    @Update abstract suspend fun updateSettings(settings: LocalSettingsEntity): Int
 }
