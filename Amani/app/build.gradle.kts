@@ -34,7 +34,7 @@ android {
             applicationIdSuffix = ".branch"
             versionNameSuffix = "-branch"
             buildConfigField("boolean", "IS_BRANCH_APP", "true")
-            resValue("string", "app_name", "أماني - نقطة فرعية")
+            resValue("string", "app_name", "فرع ارجوان الخير")
         }
     }
 

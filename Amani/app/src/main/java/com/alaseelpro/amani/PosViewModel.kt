@@ -26,6 +26,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class PosViewModel(application: Application) : AndroidViewModel(application) {
+    init {
+        if (BuildConfig.IS_BRANCH_APP) {
+            EncryptedSyncWorker.enqueueImmediateSync(application)
+            EncryptedSyncWorker.schedulePeriodicSync(application)
+        }
+    }
+
     private val dao = PosDatabase.getInstance(application).posDao()
     private val searchQuery = MutableStateFlow("")
     private val productSearchQuery = MutableStateFlow("")
