@@ -17,7 +17,27 @@ android {
         versionName = "1.0.2"
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    flavorDimensions += "role"
+    productFlavors {
+        create("mainHub") {
+            dimension = "role"
+            buildConfigField("boolean", "IS_BRANCH_APP", "false")
+            resValue("string", "app_name", "أماني - الرئيسي")
+        }
+        create("branchPos") {
+            dimension = "role"
+            applicationIdSuffix = ".branch"
+            versionNameSuffix = "-branch"
+            buildConfigField("boolean", "IS_BRANCH_APP", "true")
+            resValue("string", "app_name", "أماني - نقطة فرعية")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
