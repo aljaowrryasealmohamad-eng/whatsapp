@@ -24,17 +24,33 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PosViewModel(application: Application) : AndroidViewModel(application) {
-    // Start a one-shot sync on app startup and keep the branch queue checked periodically.
+    private val dao = PosDatabase.getInstance(application).posDao()
+    private val isSyncing = AtomicBoolean(false)
+
     init {
         if (BuildConfig.IS_BRANCH_APP) {
             EncryptedSyncWorker.enqueueImmediateSync(application)
             EncryptedSyncWorker.schedulePeriodicSync(application)
+            viewModelScope.launch(Dispatchers.IO) {
+                delay(2_000)
+                syncNowDirect(silent = true)
+                var ticks = 0
+                while (isActive) {
+                    delay(30_000)
+                    ticks++
+                    val hasPending = dao.getPendingOutbox().isNotEmpty()
+                    if (hasPending || ticks % 4 == 0) {
+                        syncNowDirect(silent = true)
+                    }
+                }
+            }
         }
     }
-
-    private val dao = PosDatabase.getInstance(application).posDao()
     private val searchQuery = MutableStateFlow("")
     private val productSearchQuery = MutableStateFlow("")
 
@@ -139,13 +155,22 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncNowDirect(onResult: (Result<String>) -> Unit = {}) {
+    fun syncNowDirect(silent: Boolean = false, onResult: (Result<String>) -> Unit = {}) {
+        if (!isSyncing.compareAndSet(false, true)) return
         viewModelScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) { EncryptedSyncWorker.syncNow(getApplication()) }
-                "اكتملت المزامنة المباشرة بنجاح"
+            try {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        EncryptedSyncWorker.syncNow(getApplication())
+                    }
+                    "اكتملت المزامنة المباشرة بنجاح"
+                }
+                // In silent mode the worker still persists lastSyncAt/lastSyncError,
+                // and Room flows refresh the pending counters without showing UI messages.
+                if (!silent) onResult(result)
+            } finally {
+                isSyncing.set(false)
             }
-            onResult(result)
         }
     }
 
@@ -186,7 +211,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }
-            if (result.isSuccess) enqueueBranchSyncIfReady()
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
             onResult(result)
         }
     }
@@ -194,7 +222,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun receivePayment(customerId: String, amount: Double, method: String, note: String?, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching { dao.saveReceiptAtomically(customerId, amount, method, note) }
-            if (result.isSuccess) enqueueBranchSyncIfReady()
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
             onResult(result)
         }
     }
@@ -217,7 +248,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     allowCreditLimitOverride = allowCreditLimitOverride
                 )
             }
-            if (result.isSuccess) enqueueBranchSyncIfReady()
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
             onResult(result)
         }
     }
