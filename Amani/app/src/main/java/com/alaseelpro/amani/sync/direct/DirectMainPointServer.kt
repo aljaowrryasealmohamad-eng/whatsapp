@@ -123,7 +123,7 @@ class DirectMainPointServer(
             if (count <= 0) error("Incomplete HTTP body")
             offset += count
         }
-        String(body, Charsets.UTF_8)
+        return String(body, Charsets.UTF_8)
     }
 
     private suspend fun processRequest(request: JSONObject): JSONObject {
