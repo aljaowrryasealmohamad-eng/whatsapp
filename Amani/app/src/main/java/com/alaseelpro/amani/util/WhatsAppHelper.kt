@@ -91,7 +91,6 @@ object WhatsAppHelper {
         val url = "https://wa.me/$phone?text=${Uri.encode(message)}"
         val uri = Uri.parse(url)
         val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
-        var lastError: Throwable? = null
 
         for (packageName in packages) {
             val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(packageName)
@@ -100,7 +99,6 @@ object WhatsAppHelper {
                 context.startActivity(intent)
                 return
             } catch (error: ActivityNotFoundException) {
-                lastError = error
             }
         }
 
