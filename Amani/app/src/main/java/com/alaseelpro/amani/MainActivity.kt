@@ -30,12 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.alaseelpro.amani.data.local.PosDatabase
+import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PosDatabase.getInstance(applicationContext)
         setContent { ArjwanAlkhairApp() }
     }
 }
@@ -50,7 +49,8 @@ private fun ArjwanAlkhairApp() {
         TabItem("السجل المحلي", Icons.Default.History),
         TabItem("الطابعة", Icons.Default.Print)
     )
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(1) }
+    val posViewModel: PosViewModel = viewModel()
     MaterialTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Scaffold(bottomBar = {
@@ -66,7 +66,8 @@ private fun ArjwanAlkhairApp() {
                 }
             }) { padding ->
                 Surface(Modifier.fillMaxSize().padding(padding)) {
-                    Column(
+                    if (selectedTab == 1) CustomerAccountsScreen(posViewModel)
+                    else Column(
                         Modifier.fillMaxSize().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -74,12 +75,7 @@ private fun ArjwanAlkhairApp() {
                         Text("أرجوان الخير", style = MaterialTheme.typography.headlineMedium)
                         Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            listOf(
-                                "واجهة البيع جاهزة للربط بقاعدة البيانات المحلية",
-                                "إدارة العملاء والأرصدة محلياً",
-                                "الفواتير المحفوظة على الجهاز",
-                                "إعدادات الطابعة الحرارية"
-                            )[selectedTab],
+                            listOf("واجهة البيع جاهزة للربط بقاعدة البيانات المحلية", "إدارة العملاء والأرصدة محلياً", "الفواتير المحفوظة على الجهاز", "إعدادات الطابعة الحرارية")[selectedTab],
                             Modifier.padding(top = 12.dp)
                         )
                     }

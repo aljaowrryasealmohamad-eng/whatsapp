@@ -1,0 +1,41 @@
+package com.alaseelpro.amani
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.alaseelpro.amani.data.local.CustomerEntity
+import com.alaseelpro.amani.data.local.CustomerSummary
+import com.alaseelpro.amani.data.local.PosDatabase
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class PosViewModel(application: Application) : AndroidViewModel(application) {
+    private val dao = PosDatabase.getInstance(application).posDao()
+    private val searchQuery = MutableStateFlow("")
+
+    val customers: StateFlow<List<CustomerEntity>> = searchQuery
+        .flatMapLatest { dao.observeCustomers(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val customerSummary: StateFlow<CustomerSummary> = dao.observeCustomerSummary()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomerSummary(0.0, 0, 0))
+
+    fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
+    fun observeLedger(customerId: String) = dao.observeCustomerLedger(customerId)
+
+    fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }.also(onResult)
+        }
+    }
+
+    fun receivePayment(customerId: String, amount: Double, method: String, note: String?, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            runCatching { dao.saveReceiptAtomically(customerId, amount, method, note) }.also(onResult)
+        }
+    }
+}
