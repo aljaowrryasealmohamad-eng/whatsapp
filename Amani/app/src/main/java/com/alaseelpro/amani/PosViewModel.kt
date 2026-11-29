@@ -15,7 +15,6 @@ import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.channel.HttpRelayTransport
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Locale
 import com.alaseelpro.amani.data.local.ProductEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,17 +156,17 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncNowDirect(silent: Boolean = false, onResult: (Result<String>) -> Unit = {}) {
         if (!isSyncing.compareAndSet(false, true)) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 val result = runCatching {
-                    withContext(Dispatchers.IO) {
-                        EncryptedSyncWorker.syncNow(getApplication())
-                    }
+                    EncryptedSyncWorker.syncNow(getApplication())
                     "اكتملت المزامنة المباشرة بنجاح"
                 }
                 // In silent mode the worker still persists lastSyncAt/lastSyncError,
                 // and Room flows refresh the pending counters without showing UI messages.
-                if (!silent) onResult(result)
+                if (!silent) kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                    onResult(result)
+                }
             } finally {
                 isSyncing.set(false)
             }
@@ -211,10 +210,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }
-            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
-                enqueueBranchSyncIfReady()
-                syncNowDirect(silent = true)
-            }
+            if (result.isSuccess) enqueueBranchSyncIfReady()
             onResult(result)
         }
     }
