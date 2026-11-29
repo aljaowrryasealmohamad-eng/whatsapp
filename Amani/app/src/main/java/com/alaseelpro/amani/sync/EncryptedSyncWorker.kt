@@ -61,11 +61,11 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     payloadJson = entry.payloadJson
                 )
             }
-            if (packetPairs.isNotEmpty()) {
-                val sent = manager.sendPackets(packetPairs.map { it.second })
+            packetPairs.chunked(50).forEach { batch ->
+                val sent = manager.sendPackets(batch.map { it.second })
                 if (!sent) return Result.retry()
-                dao.markOutboxSynced(packetPairs.map { it.first.outboxId })
-                val invoiceIds = packetPairs.filter { it.first.entityType == "INVOICE" }.map { it.first.entityUuid }
+                dao.markOutboxSynced(batch.map { it.first.outboxId })
+                val invoiceIds = batch.filter { it.first.entityType == "INVOICE" }.map { it.first.entityUuid }
                 if (invoiceIds.isNotEmpty()) dao.markInvoicesSynced(invoiceIds)
             }
 

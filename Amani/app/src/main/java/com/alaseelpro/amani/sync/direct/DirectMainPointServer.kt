@@ -115,7 +115,7 @@ class DirectMainPointServer(
                 contentLength = header.substringAfter(":").trim().toIntOrNull() ?: -1
             }
         }
-        require(contentLength in 1..2_000_000) { "Invalid HTTP content length" }
+        require(contentLength in 1..10_000_000) { "Invalid HTTP content length" }
         val body = ByteArray(contentLength)
         var offset = 0
         while (offset < contentLength) {
