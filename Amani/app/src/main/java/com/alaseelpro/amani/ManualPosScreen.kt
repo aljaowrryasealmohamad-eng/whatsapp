@@ -5,7 +5,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -170,7 +172,12 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 if (products.isEmpty()) {
                     Text("لا توجد أصناف مطابقة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         items(products, key = { it.productId }) { product ->
                             SavedProductTile(product) {
                                 cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0))
@@ -325,7 +332,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
 private fun SavedProductTile(product: ProductEntity, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        modifier = Modifier.width(145.dp).height(104.dp),
+        modifier = Modifier.fillMaxWidth().height(104.dp),
         shape = RoundedCornerShape(12.dp)
     ) {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
