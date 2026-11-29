@@ -80,13 +80,20 @@ abstract class PosDatabase : RoomDatabase() {
 
         private fun seedInitialData(db: SupportSQLiteDatabase) {
             val now = System.currentTimeMillis()
-            listOf(Triple("ماء", "628100000001", 1.0), Triple("قهوة", "628100000002", 8.0), Triple("دفتر", "628100000003", 5.0)).forEach { (name, barcode, price) ->
-                db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt, stockQty, minStockAlert) VALUES (?, ?, ?, ?, ?, ?, 0, 5)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
+            if (!com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
+                listOf(Triple("ماء", "628100000001", 1.0), Triple("قهوة", "628100000002", 8.0), Triple("دفتر", "628100000003", 5.0)).forEach { (name, barcode, price) ->
+                    db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt, stockQty, minStockAlert) VALUES (?, ?, ?, ?, ?, ?, 0, 5)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
+                }
+                listOf(Triple("عميل نقدي تجريبي", null, 0.0), Triple("عميل آجل تجريبي", "0500000000", 1000.0)).forEach { (name, phone, limit) ->
+                    db.execSQL("INSERT INTO CustomerEntity (customerId, name, phone, creditLimit, balance, updatedAt) VALUES (?, ?, ?, ?, ?, ?)", arrayOf(UUID.randomUUID().toString(), name, phone, limit, 0.0, now))
+                }
             }
-            listOf(Triple("عميل نقدي تجريبي", null, 0.0), Triple("عميل آجل تجريبي", "0500000000", 1000.0)).forEach { (name, phone, limit) ->
-                db.execSQL("INSERT INTO CustomerEntity (customerId, name, phone, creditLimit, balance, updatedAt) VALUES (?, ?, ?, ?, ?, ?)", arrayOf(UUID.randomUUID().toString(), name, phone, limit, 0.0, now))
-            }
-            db.execSQL("INSERT INTO LocalSettingsEntity (id, pointCode, storeName, storePhone, footerText, paperWidthMm, showQr, isTaxEnabled, printerName, printerMac, nextInvoiceSeq) VALUES (1, 'P01', '', '', '', 58, 1, 0, NULL, NULL, 1)")
+            val initialPoint = if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) "P00" else "P01"
+            val initialIsMain = if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) 0 else 1
+            db.execSQL(
+                "INSERT INTO LocalSettingsEntity (id, pointCode, storeName, storePhone, footerText, paperWidthMm, showQr, isTaxEnabled, printerName, printerMac, nextInvoiceSeq, isMainPoint) VALUES (1, ?, '', '', '', 58, 1, 0, NULL, NULL, 1, ?)",
+                arrayOf(initialPoint, initialIsMain)
+            )
         }
     }
 }
