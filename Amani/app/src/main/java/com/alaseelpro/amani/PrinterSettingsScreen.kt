@@ -189,7 +189,7 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
     val context = LocalContext.current
     LaunchedEffect(current.directServerEnabled, current.isMainPoint) { if (current.isMainPoint && current.directServerEnabled) MainPointSyncService.start(context) }
     val branches by viewModel.observeBranches().collectAsState(initial = emptyList())
-    val ips = remember { getDeviceIpv4Addresses() }
+    var ips by remember { mutableStateOf(getDeviceIpv4Addresses()) }
     var endpoint by remember(current.id) {
         mutableStateOf(current.transportEndpoint.ifBlank { ips.firstOrNull()?.let { "http://" + it + ":8765" }.orEmpty() })
     }
@@ -216,8 +216,27 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("إدارة الفروع والقناة المشفّرة المباشرة", style = MaterialTheme.typography.titleMedium)
             if (current.isMainPoint) {
-                Text("عناوين IPv4 المتاحة: " + (ips.joinToString("  •  ").ifBlank { "لم يتم اكتشاف عنوان شبكة حالياً" }),
-                    style = MaterialTheme.typography.bodySmall)
+                Text("عناوين IPv4 المكتشفة — اختر عنوان الاتصال بلمسة واحدة:", style = MaterialTheme.typography.bodySmall)
+                if (ips.isEmpty()) {
+                    Text("لم يتم اكتشاف عنوان شبكة حالياً", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ips.forEach { ip ->
+                            val isTailscale = ip.startsWith("100.")
+                            val selectedIp = endpoint.trim().removePrefix("http://").substringBefore(":")
+                            FilterChip(
+                                selected = selectedIp == ip,
+                                onClick = { endpoint = "http://$ip:8765" },
+                                label = {
+                                    Text((if (isTailscale) "Tailscale (عن بُعد)" else "Wi-Fi (محلي)") + " — " + ip)
+                                }
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = { ips = getDeviceIpv4Addresses() }) {
+                    Text("تحديث عناوين IP المكتشفة")
+                }
                 OutlinedTextField(
                     value = endpoint,
                     onValueChange = { endpoint = it },
