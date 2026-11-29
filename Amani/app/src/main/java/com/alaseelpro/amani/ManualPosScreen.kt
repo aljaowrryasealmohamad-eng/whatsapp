@@ -3,12 +3,9 @@ package com.alaseelpro.amani
 import android.Manifest
 import android.graphics.Bitmap
 import android.os.Build
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -19,9 +16,7 @@ import com.alaseelpro.amani.printer.ReceiptLine
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -314,7 +309,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                                         qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
                                         paperWidthMm = settings?.paperWidthMm ?: 58
                                     ))
-                                    feedback = "تم حفظ الفاتورة ${invoice.invoiceNumber} بنجاح"
+                                    feedback = null
                                     cart.clear()
                                     discountText = "0"
                                     allowCreditOverride = false
