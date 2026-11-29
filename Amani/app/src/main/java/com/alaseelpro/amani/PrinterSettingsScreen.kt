@@ -300,9 +300,15 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                                 current.channelId, code, branchName.trim(), current.channelMasterKey,
                                 endpoint.trim(), current.transportToken
                             )
-                            viewModel.saveBranch(BranchEntity(pointCode = code, branchName = branchName.trim()))
-                            pairingQr = qr
-                            branchName = ""
+                            busy = true
+                            viewModel.saveBranch(BranchEntity(pointCode = code, branchName = branchName.trim())) { saved ->
+                                saved.onSuccess {
+                                    pairingQr = qr
+                                    branchName = ""
+                                    message = "تم تسجيل الفرع " + code + " ويمكن الآن مسح رمز الإقران"
+                                }.onFailure { message = it.message ?: "تعذر تسجيل الفرع" }
+                                busy = false
+                            }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("+ إنشاء فرع جديد وعرض QR للإقران") }
                 }

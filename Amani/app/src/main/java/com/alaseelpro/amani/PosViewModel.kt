@@ -76,7 +76,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun observeCustomerInvoices(customerId: String) = dao.observeCustomerInvoices(customerId)
     fun observeBranches() = dao.observeBranches()
     fun observeBranchSalesTotal(pointCode: String) = dao.observeBranchSalesTotal(pointCode)
-    fun saveBranch(branch: BranchEntity) { viewModelScope.launch { dao.upsertBranch(branch) } }
+    fun saveBranch(branch: BranchEntity, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch { runCatching { dao.upsertBranch(branch) }.also(onResult) }
+    }
     fun saveLocalSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit = {}) {
         viewModelScope.launch { runCatching { check(dao.updateSettings(settings) == 1) { "تعذر حفظ الإعدادات" } }.also(onResult) }
     }
