@@ -95,6 +95,71 @@ abstract class PosDao {
     @Query("SELECT COALESCE(SUM(total), 0.0) FROM InvoiceEntity WHERE pointCode = :pointCode")
     abstract fun observeBranchSalesTotal(pointCode: String): Flow<Double>
 
+    @Query("SELECT * FROM branches WHERE pointCode = :pointCode LIMIT 1")
+    abstract suspend fun getBranch(pointCode: String): BranchEntity?
+
+    @Transaction
+    open suspend fun applyRemoteCustomer(customer: CustomerEntity, openingBalance: Double = 0.0) {
+        val existing = findCustomer(customer.customerId)
+        if (existing == null) {
+            val initial = openingBalance.coerceAtLeast(0.0)
+            insertCustomer(customer.copy(balance = initial))
+            if (initial > 0.0) {
+                insertRemoteLedger(CustomerLedgerEntity(
+                    ledgerId = "sync-opening-" + customer.customerId,
+                    customerId = customer.customerId,
+                    createdAt = customer.updatedAt,
+                    description = "رصيد افتتاحي",
+                    debit = initial,
+                    balanceAfter = initial
+                ))
+            }
+        } else {
+            check(updateCustomer(existing.copy(
+                name = customer.name,
+                phone = customer.phone,
+                creditLimit = customer.creditLimit,
+                updatedAt = customer.updatedAt
+            )) == 1) { "تعذر تحديث بيانات العميل القادم من الفرع" }
+        }
+    }
+
+    @Transaction
+    open suspend fun saveRemoteInvoiceAtomically(invoice: InvoiceEntity, items: List<InvoiceItemEntity>) {
+        if (invoiceExists(invoice.invoiceUuid)) return
+        val customer = findCustomer(invoice.customerId) ?: error("العميل غير موجود لاستقبال الفاتورة")
+        check(insertRemoteInvoice(invoice) != -1L) { "تعذر إدراج الفاتورة القادمة من الفرع" }
+        if (items.isNotEmpty()) insertRemoteInvoiceItems(items)
+        if (invoice.paymentMethod == "CREDIT") {
+            val nextBalance = customer.balance + invoice.total
+            check(adjustCustomerBalance(customer.customerId, invoice.total, invoice.createdAt) == 1) {
+                "تعذر تحديث رصيد العميل للفاتورة المستلمة"
+            }
+            insertRemoteLedger(CustomerLedgerEntity(
+                ledgerId = "sync-invoice-" + invoice.invoiceUuid,
+                customerId = customer.customerId,
+                createdAt = invoice.createdAt,
+                description = "فاتورة آجلة رقم " + invoice.invoiceNumber,
+                debit = invoice.total,
+                balanceAfter = nextBalance,
+                note = "فاتورة واردة من " + invoice.pointCode
+            ))
+        }
+    }
+
+    @Transaction
+    open suspend fun saveRemotePaymentAtomically(entry: CustomerLedgerEntity) {
+        if (getLedgerEntry(entry.ledgerId) != null) return
+        require(entry.credit > 0.0) { "قيمة سند القبض المستلم غير صحيحة" }
+        val customer = findCustomer(entry.customerId) ?: error("العميل غير موجود لسند القبض المستلم")
+        val nextBalance = customer.balance - entry.credit
+        check(nextBalance >= -0.000001) { "سند القبض وصل قبل فاتورة الآجل المرتبطة؛ ستتم إعادة المحاولة" }
+        check(adjustCustomerBalance(customer.customerId, -entry.credit, entry.createdAt) == 1) {
+            "تعذر تحديث رصيد العميل لسند القبض"
+        }
+        insertRemoteLedger(entry.copy(balanceAfter = nextBalance.coerceAtLeast(0.0)))
+    }
+
 
     @Query("UPDATE CustomerEntity SET balance = balance + :delta, updatedAt = :updatedAt WHERE customerId = :customerId")
     abstract suspend fun adjustCustomerBalance(customerId: String, delta: Double, updatedAt: Long): Int

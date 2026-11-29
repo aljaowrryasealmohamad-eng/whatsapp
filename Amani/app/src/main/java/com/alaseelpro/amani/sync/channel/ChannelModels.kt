@@ -5,6 +5,7 @@ import java.util.UUID
 enum class SyncMessageType {
     INVOICE_PUSH,
     PAYMENT_PUSH,
+    CUSTOMER_PUSH,
     MASTER_SNAPSHOT,
     HEARTBEAT
 }
