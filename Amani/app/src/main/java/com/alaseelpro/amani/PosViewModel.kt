@@ -11,6 +11,7 @@ import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.InvoiceItemEntity
 import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
+import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.alaseelpro.amani.data.local.ProductEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,6 +44,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
     val invoices: StateFlow<List<InvoiceEntity>> = dao.observeInvoices()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pendingSyncCount: StateFlow<Int> = dao.observePendingOutboxCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val customerSummary: StateFlow<CustomerSummary> = dao.observeCustomerSummary()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomerSummary(0.0, 0, 0))
@@ -85,15 +89,30 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun getLocalSettings(): LocalSettingsEntity? = dao.getSettings()
     suspend fun getInvoiceItems(invoiceUuid: String): List<InvoiceItemEntity> = dao.getInvoiceItems(invoiceUuid)
 
+    private suspend fun enqueueBranchSyncIfReady() {
+        if (!BuildConfig.IS_BRANCH_APP) return
+        val current = dao.getSettings() ?: return
+        if (!current.isMainPoint && current.channelId.isNotBlank() &&
+            current.channelMasterKey.isNotBlank() && current.transportEndpoint.isNotBlank() &&
+            current.transportToken.isNotBlank()
+        ) {
+            EncryptedSyncWorker.enqueueImmediateSync(getApplication())
+        }
+    }
+
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
-            runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }.also(onResult)
+            val result = runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }
+            if (result.isSuccess) enqueueBranchSyncIfReady()
+            onResult(result)
         }
     }
 
     fun receivePayment(customerId: String, amount: Double, method: String, note: String?, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
-            runCatching { dao.saveReceiptAtomically(customerId, amount, method, note) }.also(onResult)
+            val result = runCatching { dao.saveReceiptAtomically(customerId, amount, method, note) }
+            if (result.isSuccess) enqueueBranchSyncIfReady()
+            onResult(result)
         }
     }
 
@@ -106,7 +125,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         onResult: (Result<InvoiceEntity>) -> Unit
     ) {
         viewModelScope.launch {
-            runCatching {
+            val result = runCatching {
                 dao.commitInvoiceAtomically(
                     customerId = customerId,
                     lines = lines,
@@ -114,7 +133,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     paymentMethod = paymentMethod,
                     allowCreditLimitOverride = allowCreditLimitOverride
                 )
-            }.also(onResult)
+            }
+            if (result.isSuccess) enqueueBranchSyncIfReady()
+            onResult(result)
         }
     }
 }
