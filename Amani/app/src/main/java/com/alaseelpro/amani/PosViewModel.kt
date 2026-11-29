@@ -5,7 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerSummary
+import com.alaseelpro.amani.data.local.InvoiceEntity
+import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.PosDatabase
+import com.alaseelpro.amani.data.local.ProductEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,15 +19,24 @@ import kotlinx.coroutines.launch
 class PosViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = PosDatabase.getInstance(application).posDao()
     private val searchQuery = MutableStateFlow("")
+    private val productSearchQuery = MutableStateFlow("")
 
     val customers: StateFlow<List<CustomerEntity>> = searchQuery
         .flatMapLatest { dao.observeCustomers(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allCustomers: StateFlow<List<CustomerEntity>> = dao.observeCustomers("")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val products: StateFlow<List<ProductEntity>> = productSearchQuery
+        .flatMapLatest { dao.observeProducts(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val customerSummary: StateFlow<CustomerSummary> = dao.observeCustomerSummary()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomerSummary(0.0, 0, 0))
 
     fun setSearchQuery(value: String) { searchQuery.value = value.trim() }
+    fun setProductSearchQuery(value: String) { productSearchQuery.value = value.trim() }
     fun observeLedger(customerId: String) = dao.observeCustomerLedger(customerId)
 
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
@@ -36,6 +48,27 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun receivePayment(customerId: String, amount: Double, method: String, note: String?, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             runCatching { dao.saveReceiptAtomically(customerId, amount, method, note) }.also(onResult)
+        }
+    }
+
+    fun commitInvoice(
+        customerId: String,
+        lines: List<InvoiceLineInput>,
+        discount: Double,
+        paymentMethod: String,
+        allowCreditLimitOverride: Boolean,
+        onResult: (Result<InvoiceEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                dao.commitInvoiceAtomically(
+                    customerId = customerId,
+                    lines = lines,
+                    discount = discount,
+                    paymentMethod = paymentMethod,
+                    allowCreditLimitOverride = allowCreditLimitOverride
+                )
+            }.also(onResult)
         }
     }
 }

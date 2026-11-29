@@ -49,7 +49,7 @@ private fun ArjwanAlkhairApp() {
         TabItem("السجل المحلي", Icons.Default.History),
         TabItem("الطابعة", Icons.Default.Print)
     )
-    var selectedTab by rememberSaveable { mutableIntStateOf(1) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val posViewModel: PosViewModel = viewModel()
     MaterialTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -66,18 +66,21 @@ private fun ArjwanAlkhairApp() {
                 }
             }) { padding ->
                 Surface(Modifier.fillMaxSize().padding(padding)) {
-                    if (selectedTab == 1) CustomerAccountsScreen(posViewModel)
-                    else Column(
-                        Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text("أرجوان الخير", style = MaterialTheme.typography.headlineMedium)
-                        Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            listOf("واجهة البيع جاهزة للربط بقاعدة البيانات المحلية", "إدارة العملاء والأرصدة محلياً", "الفواتير المحفوظة على الجهاز", "إعدادات الطابعة الحرارية")[selectedTab],
-                            Modifier.padding(top = 12.dp)
-                        )
+                    when (selectedTab) {
+                        0 -> ManualPosScreen(posViewModel)
+                        1 -> CustomerAccountsScreen(posViewModel)
+                        else -> Column(
+                            Modifier.fillMaxSize().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("أرجوان الخير", style = MaterialTheme.typography.headlineMedium)
+                            Text(tabs[selectedTab].label, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                if (selectedTab == 2) "الفواتير المحفوظة على الجهاز" else "إعدادات الطابعة الحرارية",
+                                Modifier.padding(top = 12.dp)
+                            )
+                        }
                     }
                 }
             }

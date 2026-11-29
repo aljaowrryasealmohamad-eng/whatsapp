@@ -9,6 +9,9 @@ import androidx.room.Update
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 
+
+data class InvoiceLineInput(val name: String, val quantity: Double, val unitPrice: Double)
+
 data class CustomerSummary(val totalReceivables: Double, val customerCount: Int, val creditLimitReachedCount: Int)
 
 @Dao
@@ -124,6 +127,122 @@ abstract class PosDao {
         } else ledgerEntry?.let { insertLedgerEntry(it) }
         insertOutbox(outboxEntry)
         check(advanceInvoiceSequence(settings.nextInvoiceSeq) == 1) { "Invoice sequence changed concurrently" }
+    }
+
+
+    @Query("SELECT * FROM ProductEntity WHERE isActive = 1 AND (:query = '' OR name LIKE '%' || :query || '%' OR COALESCE(barcode, '') LIKE '%' || :query || '%') ORDER BY name COLLATE NOCASE")
+    abstract fun observeProducts(query: String): Flow<List<ProductEntity>>
+
+    @Transaction
+    open suspend fun commitInvoiceAtomically(
+        customerId: String,
+        lines: List<InvoiceLineInput>,
+        discount: Double,
+        paymentMethod: String,
+        allowCreditLimitOverride: Boolean
+    ): InvoiceEntity {
+        require(customerId.isNotBlank()) { "يجب اختيار العميل قبل حفظ الفاتورة" }
+        require(lines.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
+        require(paymentMethod in setOf("CASH", "CARD", "CREDIT")) { "طريقة الدفع غير صحيحة" }
+        require(discount.isFinite() && discount >= 0.0) { "قيمة الخصم غير صحيحة" }
+        lines.forEach {
+            require(it.name.isNotBlank()) { "يوجد صنف بلا وصف" }
+            require(it.quantity.isFinite() && it.quantity > 0.0) { "كمية أحد الأصناف غير صحيحة" }
+            require(it.unitPrice.isFinite() && it.unitPrice >= 0.0) { "سعر أحد الأصناف غير صحيح" }
+        }
+
+        val settings = getSettings() ?: error("إعدادات نقطة البيع غير موجودة")
+        val customer = findCustomer(customerId) ?: error("العميل المحدد غير موجود")
+        val now = System.currentTimeMillis()
+        val subtotal = lines.sumOf { it.quantity * it.unitPrice }
+        require(subtotal.isFinite() && discount <= subtotal) { "الخصم يجب ألا يتجاوز المجموع الفرعي" }
+        val total = (subtotal - discount).coerceAtLeast(0.0)
+        val balanceDelta = if (paymentMethod == "CREDIT") total else 0.0
+        val projectedBalance = customer.balance + balanceDelta
+        val exceedsLimit = paymentMethod == "CREDIT" &&
+            customer.creditLimit > 0.0 && projectedBalance > customer.creditLimit + 0.000001
+        check(!exceedsLimit || allowCreditLimitOverride) {
+            "تجاوز حد الائتمان: الرصيد بعد الفاتورة ${projectedBalance} يتجاوز الحد ${customer.creditLimit}"
+        }
+
+        val invoiceId = java.util.UUID.randomUUID().toString()
+        val invoiceNumber = "${settings.pointCode}-${settings.nextInvoiceSeq.toString().padStart(4, '0')}"
+        val invoice = InvoiceEntity(
+            invoiceUuid = invoiceId,
+            invoiceNumber = invoiceNumber,
+            pointCode = settings.pointCode,
+            customerId = customer.customerId,
+            customerName = customer.name,
+            customerPhone = customer.phone,
+            paymentMethod = paymentMethod,
+            subtotal = subtotal,
+            discount = discount,
+            taxRate = 0.0,
+            taxAmount = 0.0,
+            total = total,
+            qrPayload = null,
+            createdAt = now
+        )
+        val invoiceItems = lines.map { line ->
+            InvoiceItemEntity(
+                invoiceUuid = invoiceId,
+                itemName = line.name.trim(),
+                quantity = line.quantity,
+                unitPrice = line.unitPrice,
+                lineTotal = line.quantity * line.unitPrice
+            )
+        }
+        val ledger = if (balanceDelta > 0.0) CustomerLedgerEntity(
+            customerId = customer.customerId,
+            createdAt = now,
+            description = "فاتورة آجلة رقم $invoiceNumber",
+            debit = balanceDelta,
+            balanceAfter = projectedBalance,
+            note = "فاتورة بيع آجلة"
+        ) else null
+
+        val itemsJson = org.json.JSONArray().apply {
+            invoiceItems.forEach { item ->
+                put(org.json.JSONObject()
+                    .put("itemName", item.itemName)
+                    .put("quantity", item.quantity)
+                    .put("unitPrice", item.unitPrice)
+                    .put("lineTotal", item.lineTotal))
+            }
+        }
+        val outbox = SyncOutboxEntity(
+            entityType = "INVOICE",
+            entityUuid = invoiceId,
+            payloadJson = org.json.JSONObject()
+                .put("invoiceUuid", invoiceId)
+                .put("invoiceNumber", invoiceNumber)
+                .put("customerId", customer.customerId)
+                .put("customerName", customer.name)
+                .put("paymentMethod", paymentMethod)
+                .put("subtotal", subtotal)
+                .put("discount", discount)
+                .put("taxRate", 0.0)
+                .put("taxAmount", 0.0)
+                .put("total", total)
+                .put("items", itemsJson)
+                .put("createdAt", now)
+                .toString(),
+            createdAt = now
+        )
+
+        insertInvoice(invoice)
+        insertInvoiceItems(invoiceItems)
+        if (balanceDelta > 0.0) {
+            check(adjustCustomerBalance(customer.customerId, balanceDelta, now) == 1) {
+                "تعذر تحديث رصيد العميل"
+            }
+            insertLedgerEntry(ledger!!)
+        }
+        insertOutbox(outbox)
+        check(advanceInvoiceSequence(settings.nextInvoiceSeq) == 1) {
+            "تعذر تحديث تسلسل الفواتير؛ ألغيت العملية بالكامل"
+        }
+        return invoice
     }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertProducts(products: List<ProductEntity>)

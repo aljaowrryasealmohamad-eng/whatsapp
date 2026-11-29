@@ -1,0 +1,397 @@
+package com.alaseelpro.amani
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.alaseelpro.amani.data.local.CustomerEntity
+import com.alaseelpro.amani.data.local.InvoiceLineInput
+import com.alaseelpro.amani.data.local.ProductEntity
+import java.text.DecimalFormat
+import java.util.UUID
+
+private data class ManualCartLine(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val unitPrice: Double,
+    val quantity: Double
+) {
+    val lineTotal: Double get() = unitPrice * quantity
+}
+
+private val posMoneyFormat = DecimalFormat("#,##0.00")
+private fun posMoney(value: Double) = "${posMoneyFormat.format(value)} ر.س"
+
+@Composable
+fun ManualPosScreen(viewModel: PosViewModel) {
+    val customers by viewModel.allCustomers.collectAsState()
+    val products by viewModel.products.collectAsState()
+    var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var customerMenuExpanded by remember { mutableStateOf(false) }
+    var showNewCustomerDialog by remember { mutableStateOf(false) }
+    var newCustomerNameFallback by remember { mutableStateOf<String?>(null) }
+
+    var manualName by rememberSaveable { mutableStateOf("") }
+    var manualPrice by rememberSaveable { mutableStateOf("") }
+    var manualQuantity by rememberSaveable { mutableStateOf("1") }
+    var productSearch by rememberSaveable { mutableStateOf("") }
+    val cart = remember { mutableStateListOf<ManualCartLine>() }
+    var discountText by rememberSaveable { mutableStateOf("0") }
+    var paymentMethod by rememberSaveable { mutableStateOf("CASH") }
+    var allowCreditOverride by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    val selectedCustomer = customers.firstOrNull { it.customerId == selectedCustomerId }
+    val subtotal = cart.sumOf { it.lineTotal }
+    val discountValue = discountText.toDoubleOrNull()
+    val discountValid = discountValue != null && discountValue.isFinite() && discountValue >= 0.0 && discountValue <= subtotal + 0.000001
+    val discount = if (discountValid) discountValue!! else 0.0
+    val total = (subtotal - discount).coerceAtLeast(0.0)
+    val projectedCreditBalance = (selectedCustomer?.balance ?: 0.0) + if (paymentMethod == "CREDIT") total else 0.0
+    val creditLimitExceeded = paymentMethod == "CREDIT" &&
+        selectedCustomer != null && selectedCustomer.creditLimit > 0.0 &&
+        projectedCreditBalance > selectedCustomer.creditLimit + 0.000001
+    val canSave = !saving && selectedCustomer != null && cart.isNotEmpty() &&
+        discountValid && (!creditLimitExceeded || allowCreditOverride)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("البيع اليدوي", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("أنشئ فاتورة واربطها بعميل قبل الحفظ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("الضريبة 0.0", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("العميل *", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { customerMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            selectedCustomer?.name ?: if (selectedCustomerId != null) newCustomerNameFallback ?: "جارٍ تحميل العميل..." else "اختر العميل - مطلوب",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("⌄")
+                    }
+                    DropdownMenu(expanded = customerMenuExpanded, onDismissRequest = { customerMenuExpanded = false }) {
+                        customers.forEach { customer ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(customer.name)
+                                        Text(customer.phone ?: "بدون رقم جوال", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                },
+                                onClick = {
+                                    selectedCustomerId = customer.customerId
+                                    newCustomerNameFallback = null
+                                    allowCreditOverride = false
+                                    customerMenuExpanded = false
+                                }
+                            )
+                        }
+                        if (customers.isEmpty()) {
+                            DropdownMenuItem(text = { Text("لا يوجد عملاء بعد") }, onClick = { customerMenuExpanded = false })
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { showNewCustomerDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("+ عميل جديد")
+                }
+                selectedCustomer?.let {
+                    Text("الرصيد الحالي: ${posMoney(it.balance)}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("إدخال بيع يدوي سريع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(manualName, { manualName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("وصف الصنف") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(manualPrice, { manualPrice = it }, modifier = Modifier.weight(1f), label = { Text("السعر") }, singleLine = true)
+                    OutlinedTextField(manualQuantity, { manualQuantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
+                }
+                Button(
+                    onClick = {
+                        val price = manualPrice.toDoubleOrNull()
+                        val quantity = manualQuantity.toDoubleOrNull()
+                        if (manualName.isNotBlank() && price != null && price.isFinite() && price >= 0.0 &&
+                            quantity != null && quantity.isFinite() && quantity > 0.0) {
+                            cart.add(ManualCartLine(name = manualName.trim(), unitPrice = price, quantity = quantity))
+                            manualName = ""
+                            manualPrice = ""
+                            manualQuantity = "1"
+                        } else feedback = "أدخل وصف الصنف وسعراً وكمية صحيحة"
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("إضافة إلى السلة")
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("الأصناف المحفوظة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = productSearch,
+                    onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("بحث بالاسم أو الباركود") },
+                    singleLine = true
+                )
+                if (products.isEmpty()) {
+                    Text("لا توجد أصناف مطابقة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(products, key = { it.productId }) { product ->
+                            SavedProductTile(product) {
+                                cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("سلة الفاتورة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("${cart.size} صنف")
+                }
+                if (cart.isEmpty()) {
+                    Text("السلة فارغة - أضف صنفاً يدوياً أو من الأصناف المحفوظة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    cart.forEachIndexed { index, line ->
+                        CartLineRow(
+                            line = line,
+                            onDecrease = {
+                                if (line.quantity <= 1.0) cart.removeAt(index)
+                                else cart[index] = line.copy(quantity = line.quantity - 1.0)
+                            },
+                            onIncrease = { cart[index] = line.copy(quantity = line.quantity + 1.0) },
+                            onDelete = { cart.removeAt(index) }
+                        )
+                        if (index < cart.lastIndex) HorizontalDivider()
+                    }
+                }
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("خصم إضافي (ر.س)") },
+                    singleLine = true,
+                    isError = !discountValid
+                )
+                if (!discountValid) Text("الخصم يجب أن يكون رقماً صحيحاً ولا يتجاوز المجموع الفرعي", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                HorizontalDivider()
+                AmountRow("المجموع الفرعي", subtotal)
+                AmountRow("الخصم", discount)
+                AmountRow("الإجمالي النهائي", total, emphasized = true)
+                Text("لا تُحتسب ضريبة في هذه المرحلة.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("طريقة الدفع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("CASH" to "نقدي", "CARD" to "شبكة / تحويل", "CREDIT" to "آجل").forEach { (code, label) ->
+                        FilterChip(
+                            selected = paymentMethod == code,
+                            onClick = {
+                                paymentMethod = code
+                                allowCreditOverride = false
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (creditLimitExceeded && selectedCustomer != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("تحذير: تجاوز حد الائتمان", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                            Text(
+                                "الرصيد بعد الفاتورة: ${posMoney(projectedCreditBalance)} - حد الائتمان: ${posMoney(selectedCustomer.creditLimit)}",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = allowCreditOverride, onCheckedChange = { allowCreditOverride = it })
+                                Text("السماح بالتجاوز لهذه الفاتورة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val customerId = selectedCustomer?.customerId ?: return@Button
+                        saving = true
+                        viewModel.commitInvoice(
+                            customerId = customerId,
+                            lines = cart.map { InvoiceLineInput(it.name, it.quantity, it.unitPrice) },
+                            discount = discount,
+                            paymentMethod = paymentMethod,
+                            allowCreditLimitOverride = allowCreditOverride
+                        ) { result ->
+                            saving = false
+                            result.fold(
+                                onSuccess = { invoice ->
+                                    feedback = "تم حفظ الفاتورة ${invoice.invoiceNumber} بنجاح"
+                                    cart.clear()
+                                    discountText = "0"
+                                    allowCreditOverride = false
+                                },
+                                onFailure = { feedback = it.message ?: "تعذر حفظ الفاتورة" }
+                            )
+                        }
+                    },
+                    enabled = canSave,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text("حفظ الفاتورة")
+                }
+                if (selectedCustomer == null) {
+                    Text("اختيار العميل إلزامي لكل طرق الدفع؛ لن يتفعّل الحفظ بدونه.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+
+    if (showNewCustomerDialog) {
+        NewCustomerInlineDialog(
+            onDismiss = { showNewCustomerDialog = false },
+            onSave = { name, phone, creditLimit, openingBalance ->
+                viewModel.saveCustomer(null, name, phone, creditLimit, openingBalance) { result ->
+                    result.fold(
+                        onSuccess = { id ->
+                            selectedCustomerId = id
+                            newCustomerNameFallback = name
+                            allowCreditOverride = false
+                            showNewCustomerDialog = false
+                            feedback = "تم إنشاء العميل واختياره للفاتورة"
+                        },
+                        onFailure = { feedback = it.message ?: "تعذر إنشاء العميل" }
+                    )
+                }
+            }
+        )
+    }
+
+    feedback?.let { message ->
+        AlertDialog(
+            onDismissRequest = { feedback = null },
+            title = { Text("البيع اليدوي") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { feedback = null }) { Text("حسناً") } }
+        )
+    }
+}
+
+@Composable
+private fun SavedProductTile(product: ProductEntity, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.width(145.dp).height(104.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(product.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Column {
+                Text(posMoney(product.price), style = MaterialTheme.typography.bodySmall)
+                Text(product.barcode ?: "بدون باركود", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CartLineRow(line: ManualCartLine, onDecrease: () -> Unit, onIncrease: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(line.name, fontWeight = FontWeight.Medium)
+            Text("${posMoney(line.unitPrice)} × ${line.quantity} = ${posMoney(line.lineTotal)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onDecrease) { Icon(Icons.Default.Remove, contentDescription = "تقليل الكمية") }
+        Text(line.quantity.toString(), style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = onIncrease) { Icon(Icons.Default.Add, contentDescription = "زيادة الكمية") }
+        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف الصنف") }
+    }
+}
+
+@Composable
+private fun AmountRow(label: String, value: Double, emphasized: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal)
+        Text(posMoney(value), fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium, style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun NewCustomerInlineDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String?, Double, Double) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var limit by remember { mutableStateOf("0") }
+    var opening by remember { mutableStateOf("0") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة عميل جديد") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم العميل *") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it }, label = { Text("رقم الجوال") }, singleLine = true)
+                OutlinedTextField(limit, { limit = it }, label = { Text("حد الائتمان") }, singleLine = true)
+                OutlinedTextField(opening, { opening = it }, label = { Text("الرصيد الافتتاحي") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val credit = limit.toDoubleOrNull()
+                val initial = opening.toDoubleOrNull()
+                if (name.isBlank() || credit == null || !credit.isFinite() || credit < 0.0 ||
+                    initial == null || !initial.isFinite() || initial < 0.0) {
+                    error = "أدخل اسماً ومبالغ صحيحة غير سالبة"
+                } else onSave(name.trim(), phone.trim().takeIf { it.isNotEmpty() }, credit, initial)
+            }) { Text("حفظ واختيار العميل") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
