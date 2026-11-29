@@ -40,7 +40,9 @@ data class ReceiptData(
     val total: Double,
     val footerText: String,
     val qrPayload: String,
-    val paperWidthMm: Int
+    val paperWidthMm: Int,
+    val storeAddress: String = "",
+    val storeLogoPath: String = ""
 )
 
 /**
@@ -80,16 +82,26 @@ object ReceiptBitmapRenderer {
             strokeWidth = 3f
         }
 
-        canvas.drawCircle(center, y + 25f, 22f, logoPaint)
-        val logoText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = BLACK
-            textSize = 27f
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+        if (data.storeLogoPath.isNotBlank()) {
+            runCatching {
+                val logo = android.graphics.BitmapFactory.decodeFile(data.storeLogoPath)
+                if (logo != null) {
+                    val maxW = (width * 0.42f).toInt()
+                    val maxH = 112
+                    val ratio = min(maxW.toFloat() / logo.width, maxH.toFloat() / logo.height)
+                    val logoW = (logo.width * ratio).toInt().coerceAtLeast(1)
+                    val logoH = (logo.height * ratio).toInt().coerceAtLeast(1)
+                    val scaled = Bitmap.createScaledBitmap(logo, logoW, logoH, true)
+                    canvas.drawBitmap(scaled, (width - logoW) / 2f, y.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+                    if (scaled !== logo) scaled.recycle()
+                    logo.recycle()
+                    y += logoH + 12
+                }
+            }
         }
-        canvas.drawText("أ", center - 8f, y + 35f, logoText)
-        y += 62
-
         y += drawBlock(canvas, data.storeName.ifBlank { "أرجوان الخير" }, MARGIN, y, contentWidth, 30f, true, Layout.Alignment.ALIGN_CENTER)
+        if (data.storeAddress.isNotBlank()) y += drawBlock(canvas, data.storeAddress, MARGIN, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_CENTER)
+
         if (data.storePhone.isNotBlank()) {
             y += drawBlock(canvas, "هاتف المتجر: " + data.storePhone, MARGIN, y + 2, contentWidth, 21f, false, Layout.Alignment.ALIGN_CENTER)
         }
@@ -176,7 +188,7 @@ object ReceiptBitmapRenderer {
     private fun drawAmount(canvas: Canvas, label: String, value: Double, width: Int, top: Int, bold: Boolean): Int {
         val amountWidth = (width * 0.42f).toInt()
         val labelWidth = width - MARGIN * 2 - amountWidth
-        val amountHeight = drawBlock(canvas, money(value) + " ر.س", MARGIN, top, amountWidth, if (bold) 24f else 20f, bold, Layout.Alignment.ALIGN_NORMAL)
+        val amountHeight = drawBlock(canvas, money(value) + " ر.س", MARGIN, top, amountWidth, if (bold) 24f else 20f, bold, Layout.Alignment.ALIGN_CENTER)
         val labelHeight = drawBlock(canvas, label, MARGIN + amountWidth, top, labelWidth, if (bold) 24f else 20f, bold, Layout.Alignment.ALIGN_OPPOSITE)
         return max(amountHeight, labelHeight) + 4
     }
