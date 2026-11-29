@@ -23,6 +23,9 @@ abstract class PosDao {
     @Query("UPDATE CustomerEntity SET balance = balance + :delta, updatedAt = :updatedAt WHERE customerId = :customerId")
     abstract suspend fun adjustCustomerBalance(customerId: String, delta: Double, updatedAt: Long): Int
 
+    @Query("UPDATE LocalSettingsEntity SET nextInvoiceSeq = nextInvoiceSeq + 1 WHERE id = 1 AND nextInvoiceSeq = :expectedSequence")
+    abstract suspend fun advanceInvoiceSequence(expectedSequence: Long): Int
+
     @Transaction
     open suspend fun saveInvoiceAtomically(
         invoice: InvoiceEntity,
@@ -31,15 +34,38 @@ abstract class PosDao {
         outboxEntry: SyncOutboxEntity,
         customerBalanceDelta: Double
     ) {
+        val settings = getSettings()
+            ?: error("Local settings are missing; invoice transaction cancelled")
+        val expectedNumber = "${settings.pointCode}-${settings.nextInvoiceSeq.toString().padStart(4, '0')}"
+        check(invoice.pointCode == settings.pointCode && invoice.invoiceNumber == expectedNumber) {
+            "Invoice number is not the next sequence; invoice transaction cancelled"
+        }
+        check(items.all { it.invoiceUuid == invoice.invoiceUuid }) {
+            "Invoice item belongs to another invoice"
+        }
+        check(ledgerEntry == null || ledgerEntry.customerId == invoice.customerId) {
+            "Ledger entry customer does not match invoice customer"
+        }
+        check(outboxEntry.entityType == "INVOICE" && outboxEntry.entityUuid == invoice.invoiceUuid) {
+            "Outbox entry must reference this invoice"
+        }
+
         insertInvoice(invoice)
         if (items.isNotEmpty()) insertInvoiceItems(items)
         if (customerBalanceDelta != 0.0) {
-            check(adjustCustomerBalance(invoice.customerId, customerBalanceDelta, System.currentTimeMillis()) == 1) {
-                "Customer not found; invoice transaction cancelled"
-            }
+            check(
+                adjustCustomerBalance(
+                    invoice.customerId,
+                    customerBalanceDelta,
+                    System.currentTimeMillis()
+                ) == 1
+            ) { "Customer not found; invoice transaction cancelled" }
         }
         ledgerEntry?.let { insertLedgerEntry(it) }
         insertOutbox(outboxEntry)
+        check(advanceInvoiceSequence(settings.nextInvoiceSeq) == 1) {
+            "Invoice sequence changed concurrently; transaction cancelled"
+        }
     }
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
