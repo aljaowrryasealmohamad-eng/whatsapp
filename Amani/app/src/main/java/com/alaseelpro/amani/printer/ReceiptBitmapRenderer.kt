@@ -15,6 +15,7 @@ import com.alaseelpro.amani.data.local.QrCodeGenerator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -63,6 +64,8 @@ object ReceiptBitmapRenderer {
         canvas.drawColor(WHITE)
         val center = width / 2f
         val contentWidth = width - MARGIN * 2
+        val rightX = width - MARGIN
+        val leftX = MARGIN
         var y = 22
 
         val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -114,10 +117,10 @@ object ReceiptBitmapRenderer {
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
         y += 14
 
-        y += drawBlock(canvas, "العميل: " + data.customerName, MARGIN, y, contentWidth, 22f, true, Layout.Alignment.ALIGN_OPPOSITE)
-        y += drawBlock(canvas, "الجوال: " + (data.customerPhone ?: "—"), MARGIN, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_OPPOSITE)
-        y += drawBlock(canvas, "النقطة الرئيسية: " + data.pointCode, MARGIN, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_OPPOSITE)
-        y += drawBlock(canvas, "طريقة الدفع: " + paymentLabel(data.paymentMethod), MARGIN, y + 2, contentWidth, 20f, false, Layout.Alignment.ALIGN_OPPOSITE) + 12
+        y += drawAlignedText(canvas, "العميل: " + data.customerName, rightX.toFloat(), y, 22f, true, Paint.Align.RIGHT)
+        y += drawAlignedText(canvas, "الجوال: " + (data.customerPhone ?: "—"), rightX.toFloat(), y + 2, 20f, false, Paint.Align.RIGHT)
+        y += drawAlignedText(canvas, "النقطة الرئيسية: " + data.pointCode, rightX.toFloat(), y + 2, 20f, false, Paint.Align.RIGHT)
+        y += drawAlignedText(canvas, "طريقة الدفع: " + paymentLabel(data.paymentMethod), rightX.toFloat(), y + 2, 20f, false, Paint.Align.RIGHT) + 12
 
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
         y += 8
@@ -125,7 +128,7 @@ object ReceiptBitmapRenderer {
         val qtyW = (contentWidth * 0.14f).toInt()
         val priceW = (contentWidth * 0.21f).toInt()
         val totalW = contentWidth - nameW - qtyW - priceW
-        val right = width - MARGIN
+        val right = rightX
         val columns = listOf(
             (right - nameW) to nameW,
             (right - nameW - qtyW) to qtyW,
@@ -134,8 +137,14 @@ object ReceiptBitmapRenderer {
         )
         val headers = listOf("الصنف", "الكمية", "السعر", "المجموع")
         headers.forEachIndexed { index, title ->
-            val (left, cellWidth) = columns[index]
-            drawBlock(canvas, title, left, y, cellWidth, 18f, true, Layout.Alignment.ALIGN_CENTER)
+            when (index) {
+                0 -> drawAlignedText(canvas, title, rightX.toFloat(), y, 18f, true, Paint.Align.RIGHT)
+                3 -> drawAlignedText(canvas, title, leftX.toFloat(), y, 18f, true, Paint.Align.LEFT)
+                else -> {
+                    val (left, cellWidth) = columns[index]
+                    drawBlock(canvas, title, left, y, cellWidth, 18f, true, Layout.Alignment.ALIGN_CENTER)
+                }
+            }
         }
         y += 30
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), rulePaint)
@@ -145,8 +154,14 @@ object ReceiptBitmapRenderer {
             val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
             var rowHeight = 0
             values.forEachIndexed { index, value ->
-                val (left, cellWidth) = columns[index]
-                val height = drawBlock(canvas, value, left, y, cellWidth, 18f, false, Layout.Alignment.ALIGN_CENTER)
+                val height = when (index) {
+                    0 -> drawAlignedText(canvas, value, rightX.toFloat(), y, 18f, false, Paint.Align.RIGHT)
+                    3 -> drawAlignedText(canvas, value, leftX.toFloat(), y, 18f, false, Paint.Align.LEFT)
+                    else -> {
+                        val (left, cellWidth) = columns[index]
+                        drawBlock(canvas, value, left, y, cellWidth, 18f, false, Layout.Alignment.ALIGN_CENTER)
+                    }
+                }
                 rowHeight = max(rowHeight, height)
             }
             y += max(28, rowHeight + 8)
@@ -156,12 +171,12 @@ object ReceiptBitmapRenderer {
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
         canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
         y += 18
-        y += drawAmount(canvas, "الخصم", data.discount, width, y, false)
-        y += drawAmount(canvas, "المجموع الفرعي", data.subtotal, width, y, false) + 5
+        y += drawAmount(canvas, "الخصم", data.discount, leftX, rightX, y, false)
+        y += drawAmount(canvas, "المجموع الفرعي", data.subtotal, leftX, rightX, y, false) + 5
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
         canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
         y += 18
-        y += drawAmount(canvas, "الإجمالي", data.total, width, y, true) + 7
+        y += drawAmount(canvas, "الإجمالي", data.total, leftX, rightX, y, true) + 7
         canvas.drawLine(MARGIN.toFloat(), y.toFloat(), (width - MARGIN).toFloat(), y.toFloat(), solidPaint)
         canvas.drawLine(MARGIN.toFloat(), (y + 5).toFloat(), (width - MARGIN).toFloat(), (y + 5).toFloat(), solidPaint)
         y += 22
@@ -185,12 +200,38 @@ object ReceiptBitmapRenderer {
         return result
     }
 
-    private fun drawAmount(canvas: Canvas, label: String, value: Double, width: Int, top: Int, bold: Boolean): Int {
-        val amountWidth = (width * 0.42f).toInt()
-        val labelWidth = width - MARGIN * 2 - amountWidth
-        val amountHeight = drawBlock(canvas, money(value) + " ر.س", MARGIN, top, amountWidth, if (bold) 24f else 20f, bold, Layout.Alignment.ALIGN_CENTER)
-        val labelHeight = drawBlock(canvas, label, MARGIN + amountWidth, top, labelWidth, if (bold) 24f else 20f, bold, Layout.Alignment.ALIGN_OPPOSITE)
-        return max(amountHeight, labelHeight) + 4
+    private fun drawAmount(canvas: Canvas, label: String, value: Double, leftX: Int, rightX: Int, top: Int, bold: Boolean): Int {
+        val textSize = if (bold) 24f else 20f
+        val rightBold = createTextPaint(textSize, bold).apply { textAlign = Paint.Align.RIGHT }
+        val leftBold = createTextPaint(textSize, bold).apply { textAlign = Paint.Align.LEFT }
+        val baseline = top - rightBold.fontMetrics.ascent
+        canvas.drawText(label, rightX.toFloat(), baseline, rightBold)
+        canvas.drawText(money(value) + " ر.س", leftX.toFloat(), baseline, leftBold)
+        return ceil((rightBold.fontMetrics.descent - rightBold.fontMetrics.ascent).toDouble()).toInt() + 4
+    }
+
+    private fun drawAlignedText(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        top: Int,
+        textSize: Float,
+        bold: Boolean,
+        alignment: Paint.Align
+    ): Int {
+        val paint = createTextPaint(textSize, bold).apply { textAlign = alignment }
+        val baseline = top - paint.fontMetrics.ascent
+        canvas.drawText(text.ifBlank { " " }, x, baseline, paint)
+        return ceil((paint.fontMetrics.descent - paint.fontMetrics.ascent).toDouble()).toInt()
+    }
+
+    private fun createTextPaint(textSize: Float, bold: Boolean): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = BLACK
+        this.textSize = textSize
+        typeface = android.graphics.Typeface.create(
+            "sans-serif",
+            if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
+        )
     }
 
     private fun drawBlock(
