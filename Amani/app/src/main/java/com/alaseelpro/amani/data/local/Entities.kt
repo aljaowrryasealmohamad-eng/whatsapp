@@ -75,7 +75,18 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "''") val printerIp: String = "",
     @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100,
     @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false
-)
+) {
+    companion object {
+        const val PRINTER_TYPE_BLUETOOTH = "BLUETOOTH"
+        const val PRINTER_TYPE_WIFI = "WIFI"
+        const val PRINTER_TYPE_WIFI_DIRECT = "WIFI_DIRECT"
+        const val PRINTER_TYPE_SYSTEM_PRINT = "SYSTEM_PRINT"
+
+        const val PAPER_WIDTH_58_MM = 58
+        const val PAPER_WIDTH_80_MM = 80
+        const val PAPER_WIDTH_A4_MM = 210
+    }
+}
 
 @Entity(indices = [Index("status"), Index("createdAt")])
 data class SyncOutboxEntity(
