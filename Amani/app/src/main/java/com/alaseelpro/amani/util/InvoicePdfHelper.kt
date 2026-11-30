@@ -161,7 +161,7 @@ object InvoicePdfHelper {
                 y += drawText("الهاتف: ${settings.storePhone}", margin, y + 2f, contentWidth, 10.5f, false, muted) + 2f
             }
             y += drawText(
-                if (continuation) "فاتورة ${invoice.invoiceNumber} — متابعة" else "فاتورة ضريبية / مبيعات",
+                if (continuation) "فاتورة ${invoice.invoiceNumber} — متابعة" else "فاتورة مبيعات",
                 margin, y + 5f, contentWidth, 15f, true
             ) + 3f
             val date = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.US).format(Date(invoice.createdAt))
