@@ -30,6 +30,24 @@ import java.util.Locale
 
 @Composable
 fun InventoryScreen(viewModel: PosViewModel) {
+    val settings by viewModel.settings.collectAsState()
+    val showPurchasesTab = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
+    var selectedSection by remember { mutableIntStateOf(0) }
+    LaunchedEffect(showPurchasesTab) { if (!showPurchasesTab) selectedSection = 0 }
+    Column(Modifier.fillMaxSize()) {
+        if (showPurchasesTab) {
+            TabRow(selectedTabIndex = selectedSection) {
+                Tab(selected = selectedSection == 0, onClick = { selectedSection = 0 }, text = { Text("المخزون والأصناف") })
+                Tab(selected = selectedSection == 1, onClick = { selectedSection = 1 }, text = { Text("المشتريات والموردين") })
+            }
+        }
+        if (showPurchasesTab && selectedSection == 1) PurchasesSuppliersScreen(viewModel)
+        else InventoryProductsScreen(viewModel)
+    }
+}
+
+@Composable
+private fun InventoryProductsScreen(viewModel: PosViewModel) {
     val context = LocalContext.current
     val mainProducts by viewModel.inventoryProducts.collectAsState()
     val branchProducts by viewModel.products.collectAsState()
