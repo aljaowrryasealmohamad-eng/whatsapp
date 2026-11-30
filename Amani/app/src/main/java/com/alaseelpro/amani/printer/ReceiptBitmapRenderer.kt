@@ -56,8 +56,9 @@ object ReceiptBitmapRenderer {
 
     fun render(data: ReceiptData, renderScale: Float = 1.0f): Bitmap {
         require(renderScale.isFinite() && renderScale > 0f) { "Render scale must be positive" }
-        require(data.paperWidthMm == 58 || data.paperWidthMm == 80) { "Paper width must be 58mm or 80mm" }
-        val is80 = data.paperWidthMm == 80
+        require(data.paperWidthMm == 58 || data.paperWidthMm == 80 || data.paperWidthMm == 210) { "Paper width must be 58mm, 80mm or A4" }
+        // A4 invoices are rendered by InvoicePdfHelper; this bitmap is only the compact preview.
+        val is80 = data.paperWidthMm != 58
         val widthPx = if (is80) 576 else 384
         val width = widthPx
         val scale = widthPx / 384f
