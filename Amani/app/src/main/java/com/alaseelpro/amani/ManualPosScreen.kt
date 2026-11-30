@@ -100,12 +100,15 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         if (code.isNotEmpty()) scope.launch {
             runCatching { viewModel.getProductByBarcode(code) }
                 .onSuccess { product ->
-                    if (product == null) { pendingBarcode = code; feedback = "الباركود غير مسجل في المخزون" }
-                    else {
+                    if (product == null) {
+                        pendingBarcode = code
+                        feedback = "الباركود غير مسجل في المخزون"
+                    } else {
                         val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
                         val available = product.stockQty - reserved
-                        if (available <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
-                        else {
+                        if (available <= 0) {
+                            feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+                        } else {
                             cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
                             feedback = "تمت إضافة ${product.name} (المتبقي: ${available - 1})"
                         }
@@ -115,8 +118,17 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         }
     }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) barcodeLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES).setPrompt("وجّه الكاميرا نحو الباركود").setBeepEnabled(false).setOrientationLocked(false))
-        else feedback = "يجب السماح باستخدام الكاميرا لمسح الباركود"
+        if (granted) {
+            barcodeLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
+                    .setPrompt("وجّه الكاميرا نحو الباركود")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+            )
+        } else {
+            feedback = "يجب السماح باستخدام الكاميرا لمسح الباركود"
+        }
     }
 
     val selectedCustomer = customers.firstOrNull { it.customerId == selectedCustomerId }
@@ -225,7 +237,435 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                     OutlinedTextField(value = productSearch, onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) }, modifier = Modifier.weight(1f), label = { Text("بحث بالاسم أو الباركود") }, singleLine = true)
                     OutlinedButton(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            barcodeLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES).setPrompt("وجّه الكاميرا نحو الباركود").setBeepEnabled(false).setOrientationLocked(false))
-                        } else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            barcodeLauncher.launch(
+                                ScanOptions()
+                                    .setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
+                                    .setPrompt("وجّه الكاميرا نحو الباركود")
+                                    .setBeepEnabled(false)
+                                    .setOrientationLocked(false)
+                            )
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
                     }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود"); Text("مسح") }
+                }
+                if (pendingBarcode != null) OutlinedButton(onClick = { quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }) { Text("إضافة الباركود ${pendingBarcode} إلى المخزون") }
+                if (products.isEmpty()) {
+                    Text("لا توجد أصناف مطابقة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(products, key = { it.productId }) { product ->
+                            SavedProductTile(product) {
+                                val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+                                if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+                                else cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("سلة الفاتورة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("${cart.size} صنف")
+                }
+                if (cart.isEmpty()) {
+                    Text("السلة فارغة - أضف صنفاً يدوياً أو من الأصناف المحفوظة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    cart.forEachIndexed { index, line ->
+                        CartLineRow(
+                            line = line,
+                            onDecrease = {
+                                if (line.quantity <= 1.0) cart.removeAt(index)
+                                else cart[index] = line.copy(quantity = line.quantity - 1.0)
+                            },
+                            onIncrease = { cart[index] = line.copy(quantity = line.quantity + 1.0) },
+                            onDelete = { cart.removeAt(index) }
+                        )
+                        if (index < cart.lastIndex) HorizontalDivider()
+                    }
+                }
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = { discountText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("خصم إضافي (ر.س)") },
+                    singleLine = true,
+                    isError = !discountValid
+                )
+                if (!discountValid) Text("الخصم يجب أن يكون رقماً صحيحاً ولا يتجاوز المجموع الفرعي", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                HorizontalDivider()
+                AmountRow("المجموع الفرعي", subtotal)
+                AmountRow("الخصم", discount)
+                AmountRow("الإجمالي النهائي", total, emphasized = true)
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("طريقة الدفع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("CASH" to "نقدي", "CARD" to "شبكة / تحويل", "CREDIT" to "آجل").forEach { (code, label) ->
+                        FilterChip(
+                            selected = paymentMethod == code,
+                            onClick = {
+                                paymentMethod = code
+                                allowCreditOverride = false
+                            },
+                            label = { Text(label) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (creditLimitExceeded && selectedCustomer != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("تحذير: تجاوز حد الائتمان", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                            Text(
+                                "الرصيد بعد الفاتورة: ${posMoney(projectedCreditBalance)} - حد الائتمان: ${posMoney(selectedCustomer.creditLimit)}",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = allowCreditOverride, onCheckedChange = { allowCreditOverride = it })
+                                Text("السماح بالتجاوز لهذه الفاتورة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        val customerId = selectedCustomer?.customerId ?: return@Button
+                        saving = true
+                        val submittedCart = cart.toList()
+                        viewModel.commitInvoice(
+                            customerId = customerId,
+                            lines = submittedCart.map { InvoiceLineInput(it.name, it.quantity, it.unitPrice, it.productId) },
+                            discount = discount,
+                            paymentMethod = paymentMethod,
+                            allowCreditLimitOverride = allowCreditOverride
+                        ) { result ->
+                            saving = false
+                            result.fold(
+                                onSuccess = { invoice ->
+                                    scope.launch { pdfInvoice = InvoiceWithItems(invoice, viewModel.getInvoiceItems(invoice.invoiceUuid)) }
+                                    val receiptLines = submittedCart.map { line ->
+                                        ReceiptLine(line.name, line.quantity, line.unitPrice, line.lineTotal)
+                                    }
+                                    receiptPreview = ReceiptBitmapRenderer.render(ReceiptData(
+                                        storeName = settings?.storeName.orEmpty().ifBlank { "أرجوان الخير" },
+                                        storePhone = settings?.storePhone.orEmpty(),
+                                        invoiceNumber = invoice.invoiceNumber,
+                                        pointCode = invoice.pointCode,
+                                        customerName = invoice.customerName,
+                                        customerPhone = invoice.customerPhone,
+                                        paymentMethod = invoice.paymentMethod,
+                                        createdAt = invoice.createdAt,
+                                        items = receiptLines,
+                                        discount = invoice.discount,
+                                        subtotal = invoice.subtotal,
+                                        total = invoice.total,
+                                        footerText = settings?.footerText.orEmpty(),
+                                        qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
+                                        paperWidthMm = settings?.paperWidthMm ?: 58,
+                                             storeAddress = settings?.storeAddress.orEmpty(),
+                                             storeLogoPath = settings?.storeLogoPath.orEmpty()
+                                    ))
+                                    feedback = null
+                                    cart.clear()
+                                    discountText = "0"
+                                    allowCreditOverride = false
+                                },
+                                onFailure = { feedback = it.message ?: "تعذر حفظ الفاتورة" }
+                            )
+                        }
+                    },
+                    enabled = canSave,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text("حفظ الفاتورة")
+                }
+                if (selectedCustomer == null) {
+                    Text("اختيار العميل إلزامي لكل طرق الدفع؛ لن يتفعّل الحفظ بدونه.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+
+    if (showQuickProductDialog) {
+        AlertDialog(onDismissRequest = { showQuickProductDialog = false }, title = { Text("إضافة باركود غير مسجل للمخزون") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("الباركود: ${pendingBarcode.orEmpty()}")
+                OutlinedTextField(quickProductName, { quickProductName = it }, label = { Text("اسم الصنف") }, singleLine = true)
+                OutlinedTextField(quickProductPrice, { quickProductPrice = it }, label = { Text("السعر") }, singleLine = true)
+                OutlinedTextField(quickProductStock, { quickProductStock = it }, label = { Text("الكمية الافتتاحية") }, singleLine = true)
+            }
+        }, confirmButton = { Button(onClick = {
+            val price = quickProductPrice.toDoubleOrNull(); val qty = quickProductStock.toIntOrNull()
+            if (quickProductName.isBlank() || price == null || !price.isFinite() || price < 0 || qty == null || qty < 0) feedback = "أدخل اسم الصنف والسعر والكمية بشكل صحيح"
+            else viewModel.saveProduct(ProductEntity(name = quickProductName.trim(), barcode = pendingBarcode, price = price, stockQty = qty)) { result ->
+                result.fold({ feedback = "تمت إضافة الصنف إلى المخزون"; pendingBarcode = null; showQuickProductDialog = false }, { feedback = it.message ?: "تعذر حفظ الصنف" })
+            }
+        }) { Text("حفظ في المخزون") } }, dismissButton = { TextButton(onClick = { showQuickProductDialog = false }) { Text("إلغاء") } })
+    }
+
+    if (showNewCustomerDialog) {
+        NewCustomerInlineDialog(
+            onDismiss = { showNewCustomerDialog = false },
+            onSave = { name, phone, creditLimit, openingBalance ->
+                viewModel.saveCustomer(null, name, phone, creditLimit, openingBalance) { result ->
+                    result.fold(
+                        onSuccess = { id ->
+                            selectedCustomerId = id
+                            newCustomerNameFallback = name
+                            allowCreditOverride = false
+                            showNewCustomerDialog = false
+                            feedback = "تم إنشاء العميل واختياره للفاتورة"
+                        },
+                        onFailure = { feedback = it.message ?: "تعذر إنشاء العميل" }
+                    )
+                }
+            }
+        )
+    }
+
+    feedback?.let { message ->
+        AlertDialog(
+            onDismissRequest = { feedback = null },
+            title = { Text("البيع اليدوي") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { feedback = null }) { Text("حسناً") } }
+        )
+    }
+
+    receiptPreview?.let { bitmap ->
+        ReceiptPreviewDialog(
+            bitmap = bitmap,
+            printerMac = settings?.printerMac,
+            printerType = settings?.printerType ?: "BLUETOOTH",
+            printerIp = settings?.printerIp.orEmpty(),
+            printerPort = settings?.printerPort ?: 9100,
+            invoiceWithItems = pdfInvoice,
+            settings = settings,
+            onDismiss = {
+                receiptPreview = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun SavedProductTile(product: ProductEntity, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(104.dp),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Text(product.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Column {
+                Text(posMoney(product.price), style = MaterialTheme.typography.bodySmall)
+                Text(product.barcode ?: "بدون باركود", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CartLineRow(line: ManualCartLine, onDecrease: () -> Unit, onIncrease: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(line.name, fontWeight = FontWeight.Medium)
+            Text("${posMoney(line.unitPrice)} × ${line.quantity} = ${posMoney(line.lineTotal)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onDecrease) { Icon(Icons.Default.Remove, contentDescription = "تقليل الكمية") }
+        Text(line.quantity.toString(), style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = onIncrease) { Icon(Icons.Default.Add, contentDescription = "زيادة الكمية") }
+        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف الصنف") }
+    }
+}
+
+@Composable
+private fun AmountRow(label: String, value: Double, emphasized: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal)
+        Text(posMoney(value), fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Medium, style = if (emphasized) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun NewCustomerInlineDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String?, Double, Double) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var limit by remember { mutableStateOf("0") }
+    var opening by remember { mutableStateOf("0") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة عميل جديد") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم العميل *") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it }, label = { Text("رقم الجوال") }, singleLine = true)
+                OutlinedTextField(limit, { limit = it }, label = { Text("حد الائتمان") }, singleLine = true)
+                OutlinedTextField(opening, { opening = it }, label = { Text("الرصيد الافتتاحي") }, singleLine = true)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val credit = limit.toDoubleOrNull()
+                val initial = opening.toDoubleOrNull()
+                if (name.isBlank() || credit == null || !credit.isFinite() || credit < 0.0 ||
+                    initial == null || !initial.isFinite() || initial < 0.0) {
+                    error = "أدخل اسماً ومبالغ صحيحة غير سالبة"
+                } else onSave(name.trim(), phone.trim().takeIf { it.isNotEmpty() }, credit, initial)
+            }) { Text("حفظ واختيار العميل") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+
+@Composable
+fun ReceiptPreviewDialog(
+    bitmap: Bitmap,
+    printerMac: String?,
+    printerType: String = "BLUETOOTH",
+    printerIp: String = "",
+    printerPort: Int = 9100,
+    invoiceWithItems: InvoiceWithItems? = null,
+    settings: LocalSettingsEntity? = null,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var printMessage by remember { mutableStateOf<String?>(null) }
+    var printing by remember { mutableStateOf(false) }
+
+    fun sendToPrinter() {
+        val useSystemPrint = settings?.paperWidthMm == 210 ||
+            printerType == "SYSTEM_PRINT" ||
+            (printerType == "WIFI_DIRECT" && printerIp.isBlank())
+        if (useSystemPrint) {
+            val invoice = invoiceWithItems
+            val config = settings
+            if (invoice == null || config == null) {
+                printMessage = "بيانات الفاتورة غير جاهزة للطباعة"
+                return
+            }
+            printing = true
+            scope.launch {
+                val generated = withContext(Dispatchers.IO) {
+                    runCatching { InvoicePdfHelper.createInvoicePdfFile(context, invoice, config) }
+                }
+                generated.onSuccess { pdf ->
+                    runCatching { SystemPrintHelper.printPdf(context, pdf, config.paperWidthMm) }
+                        .onSuccess { printMessage = "تم فتح شاشة الطباعة في أندرويد؛ اختر خدمة أو طابعة متاحة" }
+                        .onFailure { printMessage = it.message ?: "تعذر فتح شاشة الطباعة" }
+                }.onFailure {
+                    printMessage = it.message ?: "تعذر إنشاء ملف PDF"
+                }
+                printing = false
+            }
+            return
+        }
+        if (printerType == "WIFI" || printerType == "WIFI_DIRECT") {
+            if (printerIp.isBlank() || printerPort !in 1..65535) {
+                printMessage = "أدخل عنوان IP ومنفذ الطابعة من الإعدادات."
+                return
+            }
+            printing = true
+            scope.launch {
+                EscPosWifiPrinter(context).printBitmap(printerIp, printerPort, bitmap)
+                    .onSuccess { printMessage = "تم إرسال الإيصال إلى طابعة الشبكة" }
+                    .onFailure { printMessage = it.message ?: "تعذرت الطباعة" }
+                printing = false
+            }
+            return
+        }
+        val mac = printerMac?.takeIf { it.isNotBlank() }
+        if (mac == null) { printMessage = "لم يتم تحديد طابعة بلوتوث افتراضية."; return }
+        printing = true
+        scope.launch {
+            runCatching { EscPosBluetoothPrinter.print(context, mac, bitmap) }
+                .onSuccess { printMessage = "تم إرسال الإيصال إلى الطابعة" }
+                .onFailure { printMessage = it.message ?: "تعذرت الطباعة" }
+            printing = false
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.all { it }) sendToPrinter()
+        else printMessage = "يجب منح صلاحيات البلوتوث لإتمام الطباعة"
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!printing) onDismiss() },
+        title = { Text("معاينة الإيصال") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (settings?.paperWidthMm == 210) {
+                    Text("الفاتورة مضبوطة على قالب A4 الرسمي. استخدم الطباعة أو حفظ PDF لعرض الصفحة كاملة.")
+                } else {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "معاينة فاتورة حرارية",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                printMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                if (invoiceWithItems != null && settings != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { scope.launch { InvoicePdfHelper.savePdfToDownloads(context, invoiceWithItems, settings).onSuccess { printMessage = "تم حفظ PDF في $it" }.onFailure { printMessage = it.message ?: "تعذر حفظ ملف PDF" } } }, modifier = Modifier.weight(1f)) { Text("حفظ PDF") }
+                    OutlinedButton(onClick = { runCatching { InvoicePdfHelper.shareInvoiceAsPdf(context, invoiceWithItems, settings) }.onFailure { printMessage = it.message ?: "تعذرت مشاركة ملف PDF" } }, modifier = Modifier.weight(1f)) { Text("مشاركة PDF") }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !printing,
+                onClick = {
+                    if (printerType == "BLUETOOTH" && settings?.paperWidthMm != 210 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        !EscPosBluetoothPrinter.hasRuntimePermissions(context)
+                    ) {
+                        permissionLauncher.launch(arrayOf(
+                            Manifest.permission.BLUETOOTH_CONNECT,
+                            Manifest.permission.BLUETOOTH_SCAN
+                        ))
+                    } else sendToPrinter()
+                }
+            ) {
+                if (printing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text(
+                    when {
+                        settings?.paperWidthMm == 210 || printerType == "SYSTEM_PRINT" ||
+                            (printerType == "WIFI_DIRECT" && printerIp.isBlank()) -> "طباعة عبر نظام أندرويد"
+                        printerType == "WIFI" || printerType == "WIFI_DIRECT" -> "طباعة عبر الشبكة"
+                        else -> "طباعة بلوتوث"
+                    }
+                )
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !printing) { Text("إغلاق") } }
+    )
+}
