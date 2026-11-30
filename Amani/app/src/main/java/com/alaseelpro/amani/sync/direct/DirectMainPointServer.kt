@@ -1,6 +1,7 @@
 package com.alaseelpro.amani.sync.direct
 
 import android.util.Log
+import com.alaseelpro.amani.BuildConfig
 import com.alaseelpro.amani.data.backup.DatabaseBackupManager
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerLedgerEntity
