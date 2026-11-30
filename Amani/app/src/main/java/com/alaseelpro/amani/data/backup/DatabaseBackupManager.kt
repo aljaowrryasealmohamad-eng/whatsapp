@@ -199,8 +199,8 @@ object DatabaseBackupManager {
         withContext(Dispatchers.IO) {
             runCatching {
                 check(!BuildConfig.IS_BRANCH_APP) { "الاستعادة متاحة في التطبيق الرئيسي فقط" }
+                val appContext = context.applicationContext
                 backupMutex.withLock {
-                    val appContext = context.applicationContext
                     val staging = File(appContext.cacheDir, "database_restore_${System.currentTimeMillis()}.db")
                     try {
                         val input = appContext.contentResolver.openInputStream(uri)
