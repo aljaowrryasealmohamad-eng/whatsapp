@@ -45,13 +45,6 @@ object SupplierStatementPdfHelper {
         val rows = mutableListOf<SupplierStatementRow>()
         purchases.forEach { relation ->
             val p = relation.purchase
-            val include = when (filter) {
-                SupplierStatementFilter.ALL -> true
-                SupplierStatementFilter.CREDIT -> p.paymentMethod == "CREDIT"
-                SupplierStatementFilter.CARD -> p.paymentMethod == "CARD"
-                SupplierStatementFilter.CASH -> p.paymentMethod == "CASH"
-            }
-            if (!include) return@forEach
             val payment = when (p.paymentMethod) { "CREDIT" -> "آجل"; "CARD" -> "الشبكة"; else -> "نقدي" }
             val detail = relation.items.joinToString("، ") { "${it.itemName} × ${it.quantity} @ ${fmt(it.unitCost)}" }
             rows += SupplierStatementRow(p.createdAt, date(p.createdAt),
@@ -63,13 +56,7 @@ object SupplierStatementPdfHelper {
         ledger.forEach { entry ->
             if (entry.paidToSupplier <= 0.0) return@forEach
             val card = entry.description.contains("CARD", true) || entry.description.contains("الشبكة")
-            val include = when (filter) {
-                SupplierStatementFilter.ALL -> true
-                SupplierStatementFilter.CREDIT -> false
-                SupplierStatementFilter.CARD -> card
-                SupplierStatementFilter.CASH -> !card
-            }
-            if (include) rows += SupplierStatementRow(entry.createdAt, date(entry.createdAt), "سند صرف",
+            rows += SupplierStatementRow(entry.createdAt, date(entry.createdAt), "سند صرف",
                 entry.description, if (card) "الشبكة" else "نقدي", entry.paidToSupplier, 0.0, entry.paidToSupplier, 0.0, if (card) "CARD" else "CASH")
         }
         var balance = 0.0
