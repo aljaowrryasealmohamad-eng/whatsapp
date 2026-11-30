@@ -164,7 +164,7 @@ object InvoicePdfHelper {
                 if (continuation) "فاتورة ${invoice.invoiceNumber} — متابعة" else "فاتورة ضريبية / مبيعات",
                 margin, y + 5f, contentWidth, 15f, true
             ) + 3f
-            val date = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale("ar", "SA")).format(Date(invoice.createdAt))
+            val date = SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.US).format(Date(invoice.createdAt))
             val info = "رقم الفاتورة: ${invoice.invoiceNumber}     التاريخ: $date"
             y += drawText(info, margin, y, contentWidth, 10.5f, true, muted) + 10f
             canvas.drawLine(margin, y, right, y, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = line; strokeWidth = 1f })
@@ -233,16 +233,17 @@ object InvoicePdfHelper {
                 y += rowHeight
             }
 
-            if (y + 145f > 800f) y = newContinuationPage()
+            if (y + 190f > 800f) y = newContinuationPage()
             y += 18f
             val amountPaint = paint(11f, false)
             val boldAmountPaint = paint(14f, true)
             fun amountRow(label: String, value: Double, bold: Boolean = false) {
                 val p = if (bold) boldAmountPaint else amountPaint
                 p.textAlign = Paint.Align.RIGHT
-                canvas.drawText(label, right, y + p.fontMetrics.descent * -1f, p)
+                val baseline = y - p.fontMetrics.ascent
+                canvas.drawText(label, right, baseline, p)
                 p.textAlign = Paint.Align.LEFT
-                canvas.drawText("${money(value)} ر.س", margin, y + p.fontMetrics.descent * -1f, p)
+                canvas.drawText("${money(value)} ر.س", margin, baseline, p)
                 y += if (bold) 27f else 22f
             }
             amountRow("المجموع الفرعي", invoice.subtotal)
