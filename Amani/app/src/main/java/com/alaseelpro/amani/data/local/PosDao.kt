@@ -71,12 +71,12 @@ abstract class PosDao {
         insertPurchase(purchase)
         insertPurchaseItems(items)
         items.filter { it.productId != null }.forEach { item ->
-            check(addPurchasedStock(item.productId!!, item.quantity, item.unitCost, purchase.createdAt) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: \${item.itemName}" }
+            check(addPurchasedStock(item.productId!!, item.quantity, item.unitCost, purchase.createdAt) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${item.itemName}" }
         }
         if (purchase.paymentMethod == "CREDIT") {
             val balance = supplier.balanceOwed + purchase.total
             check(setSupplierBalance(supplier.supplierId, balance, purchase.createdAt) == 1) { "تعذر تحديث رصيد المورد" }
-            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة \${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
+            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة ${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
         }
         if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
             val payloadItems = org.json.JSONArray().apply {
@@ -118,7 +118,7 @@ abstract class PosDao {
         if (purchase.paymentMethod == "CREDIT") {
             val balance = supplier.balanceOwed + purchase.total
             setSupplierBalance(supplier.supplierId, balance, purchase.createdAt)
-            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة \${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
+            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة ${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
         }
     }
 
