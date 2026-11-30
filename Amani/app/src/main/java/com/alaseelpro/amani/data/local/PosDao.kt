@@ -38,10 +38,17 @@ abstract class PosDao {
     abstract suspend fun getAllSuppliersOnce(): List<SupplierEntity>
     @Transaction
     open suspend fun applyRemoteSuppliers(suppliers: List<SupplierEntity>) {
+        val pendingSupplierIds = getPendingOutbox()
+            .filter { it.entityType == "PURCHASE_PUSH" || it.entityType == "SUPPLIER_PAYMENT_PUSH" }
+            .mapNotNull { entry -> runCatching { org.json.JSONObject(entry.payloadJson).optString("supplierId").takeIf { it.isNotBlank() } }.getOrNull() }
+            .toSet()
         suppliers.forEach { supplier ->
             val existing = getSupplier(supplier.supplierId)
             if (existing == null) insertSupplierIfMissing(supplier)
-            else updateSupplierFields(supplier.supplierId, supplier.name, supplier.phone, supplier.balanceOwed, supplier.notes, supplier.updatedAt)
+            else {
+                val balance = if (supplier.supplierId in pendingSupplierIds) existing.balanceOwed else supplier.balanceOwed
+                updateSupplierFields(supplier.supplierId, supplier.name, supplier.phone, balance, supplier.notes, supplier.updatedAt)
+            }
         }
     }
 
