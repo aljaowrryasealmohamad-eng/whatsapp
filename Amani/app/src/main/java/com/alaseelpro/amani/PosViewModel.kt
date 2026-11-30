@@ -17,6 +17,10 @@ import com.alaseelpro.amani.sync.channel.HttpRelayTransport
 import kotlinx.coroutines.Dispatchers
 import java.util.Locale
 import com.alaseelpro.amani.data.local.ProductEntity
+import com.alaseelpro.amani.data.local.SupplierEntity
+import com.alaseelpro.amani.data.local.PurchaseEntity
+import com.alaseelpro.amani.data.local.PurchaseItemEntity
+import com.alaseelpro.amani.data.local.PurchaseWithItems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +74,12 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
     val products: StateFlow<List<ProductEntity>> = productSearchQuery
         .flatMapLatest { dao.observeProducts(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val suppliers: StateFlow<List<SupplierEntity>> = dao.observeSuppliers()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val purchases: StateFlow<List<PurchaseWithItems>> = dao.observePurchasesWithItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val invoices: StateFlow<List<InvoiceEntity>> = dao.observeInvoices()
@@ -161,6 +171,85 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     transportToken = EncryptedChannelManager.generateTransportToken()
                 )
                 dao.rotateChannel(rotated, clearExistingBranches)
+            }
+            onResult(result)
+        }
+    }
+
+    fun observeSupplierPurchases(supplierId: String) = dao.observeSupplierPurchases(supplierId)
+    fun observeSupplierLedger(supplierId: String) = dao.observeSupplierLedger(supplierId)
+
+    fun saveSupplier(name: String, phone: String, notes: String, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                require(name.isNotBlank()) { "اسم المورد مطلوب" }
+                val supplier = SupplierEntity(name = name.trim(), phone = phone.trim(), notes = notes.trim())
+                check(dao.insertSupplierIfMissing(supplier) != -1L) { "تعذر إضافة المورد" }
+            }
+            onResult(result)
+        }
+    }
+
+    fun commitPurchase(
+        supplierId: String, supplierInvoiceRef: String,
+        lines: List<PurchaseItemEntity>, discount: Double, paymentMethod: String,
+        onResult: (Result<PurchaseEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val settings = dao.getSettings() ?: error("إعدادات نقطة البيع غير موجودة")
+                val supplier = dao.getSupplier(supplierId) ?: error("المورد غير موجود")
+                require(lines.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
+                val purchaseId = java.util.UUID.randomUUID().toString()
+                val now = System.currentTimeMillis()
+                val subtotal = lines.sumOf { it.quantity * it.unitCost }
+                require(discount.isFinite() && discount >= 0.0 && discount <= subtotal) { "الخصم غير صحيح" }
+                val purchase = PurchaseEntity(
+                    purchaseUuid = purchaseId,
+                    purchaseNumber = "PUR-" + (dao.countPurchasesForPoint(settings.pointCode) + 1).toString().padStart(4, '0'),
+                    pointCode = settings.pointCode,
+                    supplierInvoiceRef = supplierInvoiceRef.trim(),
+                    supplierId = supplier.supplierId,
+                    supplierName = supplier.name,
+                    paymentMethod = paymentMethod,
+                    subtotal = subtotal,
+                    discount = discount,
+                    total = subtotal - discount,
+                    createdAt = now,
+                    syncStatus = if (BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED"
+                )
+                val normalizedItems = lines.map { it.copy(itemUuid = java.util.UUID.randomUUID().toString(), purchaseUuid = purchaseId) }
+                dao.commitPurchaseAtomically(purchase, normalizedItems)
+                purchase
+            }
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
+            onResult(result)
+        }
+    }
+
+    fun commitSupplierPayment(
+        supplierId: String, amount: Double, paymentMethod: String, note: String?,
+        onResult: (Result<SupplierLedgerEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = runCatching { dao.commitSupplierPaymentAtomically(supplierId, amount, paymentMethod, note) }
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
+            onResult(result)
+        }
+    }
+
+    fun setBranchPurchasesPermission(pointCode: String, allow: Boolean, onResult: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val current = dao.getSettings() ?: error("إعدادات النقطة الرئيسية غير موجودة")
+                check(current.isMainPoint && !BuildConfig.IS_BRANCH_APP) { "إدارة صلاحية المشتريات متاحة من الجوال الرئيسي فقط" }
+                check(dao.updateBranchPurchasesPermission(pointCode, allow) == 1) { "الفرع غير موجود" }
             }
             onResult(result)
         }
