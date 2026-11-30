@@ -17,6 +17,8 @@ import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
 import com.alaseelpro.amani.printer.ReceiptData
 import com.alaseelpro.amani.printer.ReceiptLine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -540,15 +542,19 @@ fun ReceiptPreviewDialog(
                 return
             }
             printing = true
-            runCatching {
-                val pdf = InvoicePdfHelper.createInvoicePdfFile(context, invoice, config)
-                SystemPrintHelper.printPdf(context, pdf, config.paperWidthMm)
-            }.onSuccess {
-                printMessage = "تم فتح شاشة الطباعة في أندرويد؛ اختر خدمة أو طابعة متاحة"
-            }.onFailure {
-                printMessage = it.message ?: "تعذر فتح شاشة الطباعة"
+            scope.launch {
+                val generated = withContext(Dispatchers.IO) {
+                    runCatching { InvoicePdfHelper.createInvoicePdfFile(context, invoice, config) }
+                }
+                generated.onSuccess { pdf ->
+                    runCatching { SystemPrintHelper.printPdf(context, pdf, config.paperWidthMm) }
+                        .onSuccess { printMessage = "تم فتح شاشة الطباعة في أندرويد؛ اختر خدمة أو طابعة متاحة" }
+                        .onFailure { printMessage = it.message ?: "تعذر فتح شاشة الطباعة" }
+                }.onFailure {
+                    printMessage = it.message ?: "تعذر إنشاء ملف PDF"
+                }
+                printing = false
             }
-            printing = false
             return
         }
         if (printerType == "WIFI" || printerType == "WIFI_DIRECT") {
@@ -591,11 +597,15 @@ fun ReceiptPreviewDialog(
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "معاينة فاتورة حرارية",
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (settings?.paperWidthMm == 210) {
+                    Text("الفاتورة مضبوطة على قالب A4 الرسمي. استخدم الطباعة أو حفظ PDF لعرض الصفحة كاملة.")
+                } else {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "معاينة فاتورة حرارية",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 printMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 if (invoiceWithItems != null && settings != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { scope.launch { InvoicePdfHelper.savePdfToDownloads(context, invoiceWithItems, settings).onSuccess { printMessage = "تم حفظ PDF في $it" }.onFailure { printMessage = it.message ?: "تعذر حفظ ملف PDF" } } }, modifier = Modifier.weight(1f)) { Text("حفظ PDF") }
