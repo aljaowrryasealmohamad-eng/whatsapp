@@ -11,6 +11,7 @@ import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.InvoiceItemEntity
 import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
+import com.alaseelpro.amani.data.backup.DatabaseBackupManager
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.channel.HttpRelayTransport
@@ -39,6 +40,15 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = PosDatabase.getInstance(application).posDao()
     private val isSyncing = AtomicBoolean(false)
     private val syncRequested = AtomicBoolean(false)
+
+    private fun schedulePersistentDatabaseBackup() {
+        if (BuildConfig.IS_BRANCH_APP) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (DatabaseBackupManager.hasPersistentTree(getApplication())) {
+                DatabaseBackupManager.syncToPersistentMasterFile(getApplication())
+            }
+        }
+    }
 
     init {
         if (BuildConfig.IS_BRANCH_APP) {
@@ -95,7 +105,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
 
     fun savePrinterSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
-            runCatching {
+            val result = runCatching {
                 require(settings.paperWidthMm in setOf(
                     LocalSettingsEntity.PAPER_WIDTH_58_MM,
                     LocalSettingsEntity.PAPER_WIDTH_80_MM,
@@ -108,20 +118,34 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     LocalSettingsEntity.PRINTER_TYPE_SYSTEM_PRINT
                 )) { "نوع اتصال الطابعة غير صالح" }
                 check(dao.updateSettings(settings) == 1) { "تعذر حفظ إعدادات الطابعة" }
-            }.also(onResult)
+            }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
         }
     }
 
     fun saveProduct(product: ProductEntity, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { runCatching { dao.upsertProduct(product.copy(name = product.name.trim(), barcode = product.barcode?.trim()?.takeIf { it.isNotEmpty() }, updatedAt = System.currentTimeMillis())) }.also(onResult) }
+        viewModelScope.launch {
+            val result = runCatching { dao.upsertProduct(product.copy(name = product.name.trim(), barcode = product.barcode?.trim()?.takeIf { it.isNotEmpty() }, updatedAt = System.currentTimeMillis())) }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
 
     fun adjustStock(productId: String, delta: Int, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { runCatching { check(dao.adjustProductStock(productId, delta) == 1) { "تعذر تحديث الكمية؛ تحقق من الصنف والكمية" } }.also(onResult) }
+        viewModelScope.launch {
+            val result = runCatching { check(dao.adjustProductStock(productId, delta) == 1) { "تعذر تحديث الكمية؛ تحقق من الصنف والكمية" } }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
 
     fun deleteProduct(productId: String, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { runCatching { check(dao.deleteProduct(productId) == 1) { "الصنف غير موجود" } }.also(onResult) }
+        viewModelScope.launch {
+            val result = runCatching { check(dao.deleteProduct(productId) == 1) { "الصنف غير موجود" } }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
 
     suspend fun getProductByBarcode(barcode: String): ProductEntity? = dao.getProductByBarcode(barcode)
@@ -133,11 +157,19 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun observeBranches() = dao.observeBranches()
     fun observeBranchSalesTotal(pointCode: String) = dao.observeBranchSalesTotal(pointCode)
     fun saveBranch(branch: BranchEntity, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { runCatching { dao.upsertBranch(branch) }.also(onResult) }
+        viewModelScope.launch {
+            val result = runCatching { dao.upsertBranch(branch) }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
 
     fun deleteBranch(pointCode: String, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { onResult(runCatching { dao.deleteBranch(pointCode) }) }
+        viewModelScope.launch {
+            val result = runCatching { dao.deleteBranch(pointCode) }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
 
     fun nextBranchPointCode(branches: List<BranchEntity>): String {
@@ -171,6 +203,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 dao.rotateChannel(rotated, clearExistingBranches)
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -186,6 +219,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 val supplier = SupplierEntity(name = name.trim(), phone = phone.trim(), notes = notes.trim())
                 check(dao.insertSupplierIfMissing(supplier) != -1L) { "تعذر إضافة المورد" }
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -226,6 +260,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 enqueueBranchSyncIfReady()
                 syncNowDirect(silent = true)
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -240,6 +275,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 enqueueBranchSyncIfReady()
                 syncNowDirect(silent = true)
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -251,6 +287,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 check(current.isMainPoint && !BuildConfig.IS_BRANCH_APP) { "إدارة صلاحية المشتريات متاحة من الجوال الرئيسي فقط" }
                 check(dao.updateBranchPurchasesPermission(pointCode, allow) == 1) { "الفرع غير موجود" }
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -323,7 +360,11 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun saveLocalSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit = {}) {
-        viewModelScope.launch { runCatching { check(dao.updateSettings(settings) == 1) { "تعذر حفظ الإعدادات" } }.also(onResult) }
+        viewModelScope.launch {
+            val result = runCatching { check(dao.updateSettings(settings) == 1) { "تعذر حفظ الإعدادات" } }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
     }
     suspend fun getLocalSettings(): LocalSettingsEntity? = dao.getSettings()
     suspend fun getInvoiceItems(invoiceUuid: String): List<InvoiceItemEntity> = dao.getInvoiceItems(invoiceUuid)
@@ -342,7 +383,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomer(customerId: String?, name: String, phone: String?, creditLimit: Double, openingBalance: Double, onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching { dao.saveCustomerAtomically(customerId, name, phone, creditLimit, openingBalance) }
-            if (result.isSuccess) enqueueBranchSyncIfReady()
+            if (result.isSuccess) {
+                enqueueBranchSyncIfReady()
+                schedulePersistentDatabaseBackup()
+            }
             onResult(result)
         }
     }
@@ -354,6 +398,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 enqueueBranchSyncIfReady()
                 syncNowDirect(silent = true)
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
@@ -380,6 +425,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 enqueueBranchSyncIfReady()
                 syncNowDirect(silent = true)
             }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
             onResult(result)
         }
     }
