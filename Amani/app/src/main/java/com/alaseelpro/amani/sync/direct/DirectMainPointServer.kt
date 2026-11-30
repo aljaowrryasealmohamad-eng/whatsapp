@@ -290,7 +290,7 @@ class DirectMainPointServer(
                 notes = supplierJson?.optString("notes").orEmpty(),
                 updatedAt = packet.createdAt
             )
-            dao.upsertSupplier(supplier)
+            dao.insertSupplierIfMissing(supplier)
         }
         val purchaseId = data.getString("purchaseUuid")
         if (dao.purchaseExists(purchaseId)) return
