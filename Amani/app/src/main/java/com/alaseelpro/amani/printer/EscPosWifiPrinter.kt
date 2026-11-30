@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 
 data class NetworkPrinterInfo(val ipAddress: String, val port: Int = 9100)
@@ -20,19 +21,45 @@ data class NetworkPrinterInfo(val ipAddress: String, val port: Int = 9100)
 class EscPosWifiPrinter(private val context: Context) {
     suspend fun discoverRouterPrinters(port: Int = 9100): List<NetworkPrinterInfo> = withContext(Dispatchers.IO) {
         require(port in 1..65535) { "منفذ الشبكة غير صالح" }
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return@withContext emptyList()
-        val caps = manager.getNetworkCapabilities(network) ?: return@withContext emptyList()
-        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return@withContext emptyList()
-        val props = manager.getLinkProperties(network) ?: return@withContext emptyList()
-        val hosts = props.linkAddresses.mapNotNull { subnetHosts(it) }.flatten().distinct()
+        val prefix = getLocalSubnetPrefix() ?: return@withContext emptyList()
+        val hosts = (1..254).map { suffix ->
+            runCatching { InetAddress.getByName("$prefix.$suffix") as Inet4Address }.getOrNull()
+        }.filterNotNull()
         coroutineScope {
             hosts.chunked(32).flatMap { group ->
                 group.map { ip -> async {
-                    if (isPortOpen(ip, port, 280)) NetworkPrinterInfo(ip.hostAddress ?: return@async null, port) else null
+                    if (isPortOpen(ip, port, 350)) NetworkPrinterInfo(ip.hostAddress ?: return@async null, port) else null
                 } }.awaitAll().filterNotNull()
             }
         }
+    }
+
+    private fun getLocalSubnetPrefix(): String? {
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+        var fallbackPrivate: String? = null
+
+        for (intf in interfaces) {
+            if (!intf.isUp || intf.isLoopback) continue
+            val name = intf.name.lowercase()
+            if (name.startsWith("tun") || name.startsWith("tap") || name.contains("rmnet") ||
+                name.contains("ccmni") || name.contains("dummy") || name.contains("clat")) {
+                continue
+            }
+
+            for (addr in intf.inetAddresses) {
+                if (addr.isLoopbackAddress || addr !is Inet4Address) continue
+                val ip = addr.hostAddress ?: continue
+                if (ip.startsWith("100.") || ip.startsWith("192.0.0.") || ip.startsWith("169.254.")) continue
+
+                val parts = ip.split(".")
+                if (parts.size == 4) {
+                    val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
+                    if (name.startsWith("wlan") || name.startsWith("ap")) return prefix
+                    if (ip.startsWith("192.168.") || ip.startsWith("10.")) fallbackPrivate = prefix
+                }
+            }
+        }
+        return fallbackPrivate
     }
 
     suspend fun printBitmap(ipAddress: String, port: Int, bitmap: Bitmap) = withContext(Dispatchers.IO) {
