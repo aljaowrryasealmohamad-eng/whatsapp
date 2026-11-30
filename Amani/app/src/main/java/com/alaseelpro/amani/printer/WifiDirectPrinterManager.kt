@@ -13,7 +13,6 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
 import androidx.core.content.ContextCompat.registerReceiver
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -38,7 +37,8 @@ object WifiDirectPrinterManager {
         val p2p = manager(app)
         val channel = p2p.initialize(app, app.mainLooper, null)
             ?: error("تعذر تهيئة قناة Wi-Fi Direct")
-        return suspendCancellableCoroutine { continuation ->
+        return withTimeoutOrNull(15_000L) {
+            suspendCancellableCoroutine { continuation ->
             var receiver: BroadcastReceiver? = null
             fun cleanup() {
                 receiver?.let { runCatching { app.unregisterReceiver(it) } }
@@ -59,16 +59,17 @@ object WifiDirectPrinterManager {
             }
             registerReceiver(app, receiver, IntentFilter(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION), RECEIVER_NOT_EXPORTED)
             continuation.invokeOnCancellation { cleanup() }
-            p2p.discoverPeers(channel, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() { }
-                override fun onFailure(reason: Int) {
-                    if (continuation.isActive) {
-                        cleanup()
-                        continuation.resumeWith(Result.failure(IllegalStateException("فشل بدء اكتشاف Wi-Fi Direct (رمز $reason)")))
+                p2p.discoverPeers(channel, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() { }
+                    override fun onFailure(reason: Int) {
+                        if (continuation.isActive) {
+                            cleanup()
+                            continuation.resumeWith(Result.failure(IllegalStateException("فشل بدء اكتشاف Wi-Fi Direct (رمز $reason)")))
+                        }
                     }
-                }
-            })
-        }
+                })
+            }
+        } ?: emptyList()
     }
 
     suspend fun connect(context: Context, device: WifiP2pDevice): String {
