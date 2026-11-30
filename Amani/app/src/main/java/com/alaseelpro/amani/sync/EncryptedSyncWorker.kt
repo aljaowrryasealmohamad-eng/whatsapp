@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.data.local.ProductEntity
 import com.alaseelpro.amani.data.local.CustomerEntity
+import com.alaseelpro.amani.data.local.SupplierEntity
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.channel.HttpRelayTransport
 import com.alaseelpro.amani.sync.channel.SyncMessageType
@@ -50,12 +51,36 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
 
                 val transport = HttpRelayTransport(initial.transportEndpoint, initial.transportToken, initial.channelId)
                 val manager = EncryptedChannelManager(initial.channelId, initial.pointCode, initial.channelMasterKey, transport)
+                // Pull the encrypted master snapshot first so a revoked permission is
+                // applied locally before deciding which queued purchase messages may be sent.
+                val (incoming, envelopeIds) = manager.receiveAndDecrypt()
+                incoming.filter { it.type == SyncMessageType.MASTER_SNAPSHOT }.forEach { packet ->
+                    require(packet.senderPointCode == "P01" && packet.targetPointCode == initial.pointCode) {
+                        "هوية لقطة بيانات الرئيسي لا تطابق رمز هذا الفرع"
+                    }
+                    val snapshot = JSONObject(packet.payloadJson)
+                    val permission = snapshot.optBoolean("allowPurchases", false)
+                    val latestSettings = dao.getSettings() ?: initial
+                    dao.updateSettings(latestSettings.copy(canAccessPurchases = permission))
+                    val products = gson.fromJson(snapshot.optJSONArray("products")?.toString() ?: "[]", Array<ProductEntity>::class.java)
+                    val customers = gson.fromJson(snapshot.optJSONArray("customers")?.toString() ?: "[]", Array<CustomerEntity>::class.java)
+                    products.forEach { dao.upsertProduct(it) }
+                    customers.forEach { dao.upsertRemoteCustomer(it) }
+                    if (permission) {
+                        val suppliers = gson.fromJson(snapshot.optJSONArray("suppliers")?.toString() ?: "[]", Array<SupplierEntity>::class.java)
+                        dao.applyRemoteSuppliers(suppliers.toList())
+                    }
+                }
+
+                val currentSettings = dao.getSettings() ?: initial
                 val pending = dao.getPendingOutbox()
                 val packetPairs = pending.mapNotNull { entry ->
                     val type = when (entry.entityType) {
                         "INVOICE" -> SyncMessageType.INVOICE_PUSH
                         "CUSTOMER_RECEIPT" -> SyncMessageType.PAYMENT_PUSH
                         "CUSTOMER" -> SyncMessageType.CUSTOMER_PUSH
+                        "PURCHASE_PUSH" -> if (currentSettings.canAccessPurchases) SyncMessageType.PURCHASE_PUSH else null
+                        "SUPPLIER_PAYMENT_PUSH" -> if (currentSettings.canAccessPurchases) SyncMessageType.SUPPLIER_PAYMENT_PUSH else null
                         else -> null
                     } ?: return@mapNotNull null
                     entry to SyncPacket(
@@ -70,17 +95,6 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     if (invoiceIds.isNotEmpty()) dao.markInvoicesSynced(invoiceIds)
                 }
 
-                val (incoming, envelopeIds) = manager.receiveAndDecrypt()
-                incoming.filter { it.type == SyncMessageType.MASTER_SNAPSHOT }.forEach { packet ->
-                    require(packet.senderPointCode == "P01" && packet.targetPointCode == initial.pointCode) {
-                        "هوية لقطة بيانات الرئيسي لا تطابق رمز هذا الفرع"
-                    }
-                    val snapshot = JSONObject(packet.payloadJson)
-                    val products = gson.fromJson(snapshot.optJSONArray("products")?.toString() ?: "[]", Array<ProductEntity>::class.java)
-                    val customers = gson.fromJson(snapshot.optJSONArray("customers")?.toString() ?: "[]", Array<CustomerEntity>::class.java)
-                    products.forEach { dao.upsertProduct(it) }
-                    customers.forEach { dao.upsertRemoteCustomer(it) }
-                }
                 if (envelopeIds.isNotEmpty()) {
                     check(manager.confirmReceived(envelopeIds)) { "تعذر تأكيد استلام بيانات النقطة الرئيسية" }
                 }
