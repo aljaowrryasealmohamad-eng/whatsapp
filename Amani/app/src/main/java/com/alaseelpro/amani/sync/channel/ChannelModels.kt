@@ -6,6 +6,8 @@ enum class SyncMessageType {
     INVOICE_PUSH,
     PAYMENT_PUSH,
     CUSTOMER_PUSH,
+    PURCHASE_PUSH,
+    SUPPLIER_PAYMENT_PUSH,
     MASTER_SNAPSHOT,
     HEARTBEAT
 }
