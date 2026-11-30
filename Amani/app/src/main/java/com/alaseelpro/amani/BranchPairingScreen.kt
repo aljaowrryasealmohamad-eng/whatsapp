@@ -25,7 +25,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 @Composable
 fun BranchPairingScreen(viewModel: PosViewModel) {
@@ -34,6 +40,15 @@ fun BranchPairingScreen(viewModel: PosViewModel) {
     var pairingCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (!raw.isNullOrBlank()) applyPairing(raw)
+        else { busy = false; message = "لم يتم قراءة رمز QR أو تم إلغاء المسح" }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("وجّه الكاميرا نحو رمز QR").setBeepEnabled(false).setOrientationLocked(false))
+        else { busy = false; message = "يجب السماح باستخدام الكاميرا لمسح رمز QR" }
+    }
 
     fun applyPairing(rawValue: String) {
         val config = EncryptedChannelManager.parsePairingQr(rawValue.trim())?.takeIf { parsed ->
@@ -96,22 +111,9 @@ fun BranchPairingScreen(viewModel: PosViewModel) {
                     onClick = {
                         busy = true
                         message = null
-                        GmsBarcodeScanning.getClient(context).startScan()
-                            .addOnSuccessListener { result ->
-                                val raw = result.rawValue
-                                if (raw.isNullOrBlank()) {
-                                    message = "لم يتم العثور على بيانات داخل رمز QR"
-                                    busy = false
-                                } else applyPairing(raw)
-                            }
-                            .addOnCanceledListener {
-                                busy = false
-                                message = "تم إلغاء مسح رمز QR"
-                            }
-                            .addOnFailureListener { error ->
-                                busy = false
-                                message = error.localizedMessage ?: "تعذر تشغيل ماسح QR"
-                            }
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            scanLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("وجّه الكاميرا نحو رمز QR").setBeepEnabled(false).setOrientationLocked(false))
+                        } else cameraPermission.launch(Manifest.permission.CAMERA)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("مسح رمز QR من الجوال الرئيسي") }
