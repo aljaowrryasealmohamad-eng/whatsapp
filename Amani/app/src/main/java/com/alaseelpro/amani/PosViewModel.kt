@@ -45,14 +45,10 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.IO) {
                 delay(2_000)
                 syncNowDirect(silent = true)
-                var ticks = 0
                 while (isActive) {
                     delay(30_000)
-                    ticks++
-                    val hasPending = dao.getPendingOutbox().isNotEmpty()
-                    if (hasPending || ticks % 4 == 0) {
-                        syncNowDirect(silent = true)
-                    }
+                    // Permission revocations must reach the branch promptly, even when no outbox work exists.
+                    syncNowDirect(silent = true)
                 }
             }
         }
