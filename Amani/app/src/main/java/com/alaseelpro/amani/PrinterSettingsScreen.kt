@@ -217,7 +217,7 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
     val branches by viewModel.observeBranches().collectAsState(initial = emptyList())
     var ips by remember { mutableStateOf(getDeviceIpv4Addresses()) }
     var endpoint by remember(current.id) {
-        mutableStateOf(current.transportEndpoint.ifBlank { ips.firstOrNull()?.let { "http://" + it + ":8765" }.orEmpty() })
+        mutableStateOf(current.transportEndpoint.ifBlank { ips.firstOrNull()?.ip?.let { "http://" + it + ":8765" }.orEmpty() })
     }
     var branchName by remember { mutableStateOf("") }
     var pairingQr by remember { mutableStateOf<String?>(null) }
@@ -288,15 +288,13 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                     Text("لم يتم اكتشاف عنوان شبكة حالياً", style = MaterialTheme.typography.bodySmall)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ips.forEach { ip ->
-                            val isTailscale = ip.startsWith("100.")
+                        ips.forEach { detected ->
+                            val ip = detected.ip
                             val selectedIp = endpoint.trim().removePrefix("http://").substringBefore(":")
                             FilterChip(
                                 selected = selectedIp == ip,
                                 onClick = { endpoint = "http://$ip:8765" },
-                                label = {
-                                    Text((if (isTailscale) "Tailscale (عن بُعد)" else "Wi-Fi (محلي)") + " — " + ip)
-                                }
+                                label = { Text(detected.label + " — " + ip) }
                             )
                         }
                     }
