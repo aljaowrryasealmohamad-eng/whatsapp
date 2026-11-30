@@ -99,7 +99,7 @@ object InvoicePdfHelper {
         val pageHeight = 842
         val margin = 36f
         val right = pageWidth - margin
-        val contentWidth = pageWidth - margin * 2
+        val contentWidth = pageWidth - (margin * 2).toInt()
         val ink = Color.rgb(28, 37, 48)
         val muted = Color.rgb(92, 103, 115)
         val line = Color.rgb(218, 224, 230)
