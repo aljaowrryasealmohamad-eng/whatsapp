@@ -74,7 +74,8 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "'BLUETOOTH'") val printerType: String = "BLUETOOTH",
     @ColumnInfo(defaultValue = "''") val printerIp: String = "",
     @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100,
-    @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false
+    @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val canAccessPurchases: Boolean = false
 ) {
     companion object {
         const val PRINTER_TYPE_BLUETOOTH = "BLUETOOTH"
@@ -104,4 +105,61 @@ data class BranchEntity(
     val isActive: Boolean = true,
     val lastSyncAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+
+@Entity(tableName = "suppliers")
+data class SupplierEntity(
+    @PrimaryKey val supplierId: String = UUID.randomUUID().toString(),
+    val name: String,
+    val phone: String = "",
+    val balanceOwed: Double = 0.0,
+    val notes: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "purchases", indices = [Index("supplierId"), Index("createdAt")])
+data class PurchaseEntity(
+    @PrimaryKey val purchaseUuid: String = UUID.randomUUID().toString(),
+    val purchaseNumber: String,
+    val pointCode: String = "P01",
+    val supplierInvoiceRef: String = "",
+    val supplierId: String,
+    val supplierName: String,
+    val paymentMethod: String,
+    val subtotal: Double,
+    val discount: Double = 0.0,
+    val total: Double,
+    val createdAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "SYNCED"
+)
+
+@Entity(
+    tableName = "purchase_items",
+    foreignKeys = [ForeignKey(entity = PurchaseEntity::class, parentColumns = ["purchaseUuid"], childColumns = ["purchaseUuid"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("purchaseUuid")]
+)
+data class PurchaseItemEntity(
+    @PrimaryKey val itemUuid: String = UUID.randomUUID().toString(),
+    val purchaseUuid: String,
+    val productId: String? = null,
+    val itemName: String,
+    val quantity: Int,
+    val unitCost: Double,
+    val lineTotal: Double
+)
+
+@Entity(
+    tableName = "supplier_ledger",
+    foreignKeys = [ForeignKey(entity = SupplierEntity::class, parentColumns = ["supplierId"], childColumns = ["supplierId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("supplierId")]
+)
+data class SupplierLedgerEntity(
+    @PrimaryKey val ledgerId: String = UUID.randomUUID().toString(),
+    val supplierId: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val description: String,
+    val creditForSupplier: Double = 0.0,
+    val paidToSupplier: Double = 0.0,
+    val balanceAfter: Double
 )
