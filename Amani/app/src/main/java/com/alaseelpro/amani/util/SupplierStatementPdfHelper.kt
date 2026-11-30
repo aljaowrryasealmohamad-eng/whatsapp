@@ -58,7 +58,7 @@ object SupplierStatementPdfHelper {
                 listOf(p.purchaseNumber, p.supplierInvoiceRef).filter { it.isNotBlank() }.joinToString(" / "),
                 "فاتورة مشتريات: $detail", payment, p.total,
                 if (p.paymentMethod == "CREDIT") p.total else 0.0,
-                if (p.paymentMethod == "CREDIT") 0.0 else p.total, 0.0)
+                0.0, 0.0)
         }
         ledger.forEach { entry ->
             if (entry.paidToSupplier <= 0.0) return@forEach
