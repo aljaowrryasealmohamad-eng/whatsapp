@@ -90,6 +90,15 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     val restoreDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pendingRestoreUri = uri
     }
+    val legacyStoragePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            scope.launch {
+                DatabaseBackupManager.exportBackupToDownloads(context)
+                    .onSuccess { message = "تم تصدير النسخة إلى التنزيلات/AmaniBackups/${it.name}" }
+                    .onFailure { message = it.localizedMessage ?: "تعذر تصدير النسخة الاحتياطية" }
+            }
+        } else message = "يلزم السماح بالوصول إلى التنزيلات على هذا الإصدار من أندرويد"
+    }
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants.values.all { it }) runCatching { EscPosBluetoothPrinter.getPairedPrinters(context) }
             .onSuccess { devices.clear(); devices.addAll(it) }.onFailure { message = it.message }
@@ -146,10 +155,16 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                         Text("ربط مجلد الملف الدائم (تحديث تلقائي في نفس الملف)")
                     }
                     OutlinedButton(onClick = {
-                        scope.launch {
-                            DatabaseBackupManager.exportBackupToDownloads(context)
-                                .onSuccess { message = "تم تصدير النسخة إلى التنزيلات/AmaniBackups/${it.name}" }
-                                .onFailure { message = it.localizedMessage ?: "تعذر تصدير النسخة الاحتياطية" }
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            legacyStoragePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        } else {
+                            scope.launch {
+                                DatabaseBackupManager.exportBackupToDownloads(context)
+                                    .onSuccess { message = "تم تصدير النسخة إلى التنزيلات/AmaniBackups/${it.name}" }
+                                    .onFailure { message = it.localizedMessage ?: "تعذر تصدير النسخة الاحتياطية" }
+                            }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("تصدير نسخة احتياطية إلى التنزيلات") }
                     OutlinedButton(onClick = {
