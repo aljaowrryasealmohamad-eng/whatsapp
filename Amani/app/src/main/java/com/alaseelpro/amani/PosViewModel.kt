@@ -21,6 +21,7 @@ import com.alaseelpro.amani.data.local.SupplierEntity
 import com.alaseelpro.amani.data.local.PurchaseEntity
 import com.alaseelpro.amani.data.local.PurchaseItemEntity
 import com.alaseelpro.amani.data.local.PurchaseWithItems
+import com.alaseelpro.amani.data.local.SupplierLedgerEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
