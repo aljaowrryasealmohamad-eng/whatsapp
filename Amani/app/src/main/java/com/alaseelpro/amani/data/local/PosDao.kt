@@ -23,8 +23,9 @@ data class PurchaseWithItems(@Embedded val purchase: PurchaseEntity, @Relation(p
 abstract class PosDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertInvoice(invoice: InvoiceEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertSupplier(supplier: SupplierEntity)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSupplier(supplier: SupplierEntity)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSuppliers(suppliers: List<SupplierEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertSupplierIfMissing(supplier: SupplierEntity): Long
+    @Query("UPDATE suppliers SET name = :name, phone = :phone, balanceOwed = :balanceOwed, notes = :notes, updatedAt = :updatedAt WHERE supplierId = :supplierId")
+    abstract suspend fun updateSupplierFields(supplierId: String, name: String, phone: String, balanceOwed: Double, notes: String, updatedAt: Long): Int
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertPurchase(purchase: PurchaseEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertPurchaseItems(items: List<PurchaseItemEntity>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRemotePurchase(purchase: PurchaseEntity): Long
@@ -35,6 +36,15 @@ abstract class PosDao {
     abstract fun observeSuppliers(): Flow<List<SupplierEntity>>
     @Query("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE")
     abstract suspend fun getAllSuppliersOnce(): List<SupplierEntity>
+    @Transaction
+    open suspend fun applyRemoteSuppliers(suppliers: List<SupplierEntity>) {
+        suppliers.forEach { supplier ->
+            val existing = getSupplier(supplier.supplierId)
+            if (existing == null) insertSupplierIfMissing(supplier)
+            else updateSupplierFields(supplier.supplierId, supplier.name, supplier.phone, supplier.balanceOwed, supplier.notes, supplier.updatedAt)
+        }
+    }
+
     @Query("SELECT * FROM suppliers WHERE supplierId = :supplierId LIMIT 1")
     abstract suspend fun getSupplier(supplierId: String): SupplierEntity?
     @Transaction
@@ -83,7 +93,7 @@ abstract class PosDao {
                 items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId).put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal)) }
             }
             insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_PUSH", entityUuid = purchase.purchaseUuid,
-                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
+                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("supplier", org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
         }
     }
 
