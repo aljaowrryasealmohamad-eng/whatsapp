@@ -3,6 +3,7 @@ package com.alaseelpro.amani.data.backup
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -221,8 +222,14 @@ object DatabaseBackupManager {
                             }
                         }
                         check(staging.length() > sqliteHeader.size) { "ملف قاعدة البيانات فارغ أو غير مكتمل" }
+                        SQLiteDatabase.openDatabase(staging.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { candidate ->
+                            candidate.rawQuery("PRAGMA integrity_check", null).use { integrity ->
+                                check(integrity.moveToFirst() && integrity.getString(0) == "ok") {
+                                    "ملف قاعدة البيانات تالف ولا يمكن استعادته"
+                                }
+                            }
+                        }
 
-                        PosDatabase.closeAndResetInstance()
                         val databaseFile = appContext.getDatabasePath(DATABASE_FILE_NAME)
                         val databaseDirectory = databaseFile.parentFile
                             ?: error("تعذر تحديد مجلد قاعدة البيانات")
@@ -231,10 +238,17 @@ object DatabaseBackupManager {
                             "تعذر تجهيز ملف الاستعادة كاملاً"
                         }
                         FileInputStream(replacement).use { it.fd.sync() }
-                        File(appContext.getDatabasePath("$DATABASE_FILE_NAME-wal").absolutePath).delete()
-                        File(appContext.getDatabasePath("$DATABASE_FILE_NAME-shm").absolutePath).delete()
-                        check(replacement.renameTo(databaseFile)) {
-                            "تعذر استبدال قاعدة البيانات؛ لم يتم إكمال الاستعادة"
+                        PosDatabase.closeAndResetInstance()
+                        try {
+                            File(appContext.getDatabasePath("$DATABASE_FILE_NAME-wal").absolutePath).delete()
+                            File(appContext.getDatabasePath("$DATABASE_FILE_NAME-shm").absolutePath).delete()
+                            File(appContext.getDatabasePath("$DATABASE_FILE_NAME-journal").absolutePath).delete()
+                            check(replacement.renameTo(databaseFile)) {
+                                "تعذر استبدال قاعدة البيانات؛ لم يتم إكمال الاستعادة"
+                            }
+                        } catch (restoreError: Throwable) {
+                            if (databaseFile.exists()) PosDatabase.getInstance(appContext)
+                            throw restoreError
                         }
                     } finally {
                         staging.delete()
