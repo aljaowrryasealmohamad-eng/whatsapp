@@ -87,7 +87,8 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun savePrinterSettings(settings: LocalSettingsEntity, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
             runCatching {
-                require(settings.paperWidthMm == 58 || settings.paperWidthMm == 80) { "مقاس الورق غير صالح" }
+                require(settings.paperWidthMm in setOf(58, 80, 210)) { "مقاس الورق غير صالح" }
+                require(settings.printerType in setOf("BLUETOOTH", "WIFI", "WIFI_DIRECT", "SYSTEM_PRINT")) { "نوع اتصال الطابعة غير صالح" }
                 check(dao.updateSettings(settings) == 1) { "تعذر حفظ إعدادات الطابعة" }
             }.also(onResult)
         }
