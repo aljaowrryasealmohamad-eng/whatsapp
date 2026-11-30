@@ -363,6 +363,8 @@ data class DetectedIp(val ip: String, val label: String)
 fun getDeviceIpv4Addresses(): List<DetectedIp> {
     return try {
         val result = mutableListOf<DetectedIp>()
+        var hasWifiAddress = false
+        var hasTailscaleAddress = false
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
 
         for (intf in interfaces) {
@@ -375,13 +377,17 @@ fun getDeviceIpv4Addresses(): List<DetectedIp> {
                 val parts = ip.split(".").mapNotNull { it.toIntOrNull() }
                 if (parts.size != 4) continue
 
-                // Tailscale: tun interface and CGNAT range 100.64.0.0/10 only.
-                if (name.startsWith("tun") && parts[0] == 100 && parts[1] in 64..127) {
+                // Keep only one genuine Tailscale address from a tun interface in 100.64.0.0/10.
+                if (!hasTailscaleAddress && name.startsWith("tun") &&
+                    parts[0] == 100 && parts[1] in 64..127
+                ) {
                     result.add(DetectedIp(ip, "Tailscale (ثابت عن بُعد)"))
+                    hasTailscaleAddress = true
                 }
-                // Local Wi-Fi or access-point interface only.
-                else if (name.startsWith("wlan") || name.startsWith("ap")) {
+                // Keep only one genuine local Wi-Fi address from wlan or access-point interfaces.
+                else if (!hasWifiAddress && (name.startsWith("wlan") || name.startsWith("ap"))) {
                     result.add(DetectedIp(ip, "Wi-Fi (محلي)"))
+                    hasWifiAddress = true
                 }
             }
         }
