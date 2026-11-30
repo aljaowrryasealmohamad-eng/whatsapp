@@ -30,7 +30,8 @@ import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.direct.getDeviceIpv4Addresses
 import com.alaseelpro.amani.sync.direct.MainPointSyncService
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.core.content.ContextCompat
 
 @Composable
@@ -226,6 +227,47 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
     var clearExistingBranches by remember { mutableStateOf(false) }
     var branchPendingDeletion by remember { mutableStateOf<BranchEntity?>(null) }
 
+    val pairingScanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val config = result.contents?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { EncryptedChannelManager.parsePairingQr(it) }
+        if (config == null) {
+            message = "رمز QR غير صالح أو لا يحتوي بيانات إقران أرجوان الخير"
+            busy = false
+        } else {
+            val paired = current.copy(
+                pointCode = config.assignedPointCode,
+                isMainPoint = false,
+                channelId = config.channelId,
+                channelMasterKey = config.masterKeyBase64,
+                transportEndpoint = config.transportEndpoint,
+                transportToken = config.transportToken,
+                directServerEnabled = false
+            )
+            viewModel.saveLocalSettings(paired) { saved ->
+                saved.onSuccess {
+                    EncryptedSyncWorker.schedulePeriodicSync(context)
+                    EncryptedSyncWorker.enqueueImmediateSync(context)
+                    message = "تم إقران الجهاز كفرع " + config.assignedPointCode + " وبدأت المزامنة المباشرة"
+                }.onFailure { message = it.message }
+                busy = false
+            }
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            pairingScanLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("وجّه الكاميرا نحو رمز QR")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+            )
+        } else {
+            message = "يجب السماح باستخدام الكاميرا لمسح رمز الإقران"
+            busy = false
+        }
+    }
+
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val updated = current.copy(directServerEnabled = true, transportEndpoint = endpoint.trim())
         viewModel.saveLocalSettings(updated) { result ->
@@ -387,33 +429,18 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                 Text("هذا الجهاز مضبوط كنقطة فرعية: " + current.pointCode)
                 Button(enabled = !busy, onClick = {
                     busy = true
-                    GmsBarcodeScanning.getClient(context).startScan()
-                        .addOnSuccessListener { result ->
-                            val config = result.rawValue?.let { EncryptedChannelManager.parsePairingQr(it) }
-                            if (config == null) {
-                                message = "رمز QR غير صالح أو لا يحتوي بيانات إقران أرجوان الخير"
-                                busy = false
-                            } else {
-                                val paired = current.copy(
-                                    pointCode = config.assignedPointCode,
-                                    isMainPoint = false,
-                                    channelId = config.channelId,
-                                    channelMasterKey = config.masterKeyBase64,
-                                    transportEndpoint = config.transportEndpoint,
-                                    transportToken = config.transportToken,
-                                    directServerEnabled = false
-                                )
-                                viewModel.saveLocalSettings(paired) { saved ->
-                                    saved.onSuccess {
-                                        EncryptedSyncWorker.schedulePeriodicSync(context)
-                                        EncryptedSyncWorker.enqueueImmediateSync(context)
-                                        message = "تم إقران الجهاز كفرع " + config.assignedPointCode + " وبدأت المزامنة المباشرة"
-                                    }.onFailure { message = it.message }
-                                    busy = false
-                                }
-                            }
-                        }
-                        .addOnFailureListener { message = it.localizedMessage ?: "تعذر قراءة رمز الإقران"; busy = false }
+                    message = null
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        pairingScanLauncher.launch(
+                            ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("وجّه الكاميرا نحو رمز QR")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false)
+                        )
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 }, modifier = Modifier.fillMaxWidth()) { Text("ربط هذا الجهاز كفرع عبر مسح QR") }
                 OutlinedButton(onClick = { EncryptedSyncWorker.enqueueImmediateSync(context); message = "تم طلب المزامنة الآن" },
                     modifier = Modifier.fillMaxWidth()) { Text("مزامنة الآن") }

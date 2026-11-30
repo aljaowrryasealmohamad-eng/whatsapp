@@ -14,11 +14,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.ProductEntity
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.UUID
 import java.util.Locale
 
@@ -35,12 +41,39 @@ fun InventoryScreen(viewModel: PosViewModel) {
     var scannedBarcode by remember { mutableStateOf<String?>(null) }
     var inventoryQuery by remember { mutableStateOf("") }
 
+    val pendingScanAction = remember { mutableStateOf<(String) -> Unit>({}) }
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.trim()?.takeIf { it.isNotEmpty() }?.let { code ->
+            pendingScanAction.value.invoke(code)
+        }
+    }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            scanLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
+                    .setPrompt("وجّه الكاميرا نحو الباركود")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+            )
+        } else {
+            feedback = "يجب السماح باستخدام الكاميرا لمسح الباركود"
+        }
+    }
+
     fun scanBarcode(onScanned: (String) -> Unit) {
-        GmsBarcodeScanning.getClient(context).startScan()
-            .addOnSuccessListener { result ->
-                result.rawValue?.takeIf { it.isNotBlank() }?.let(onScanned)
-            }
-            .addOnFailureListener { error -> feedback = error.localizedMessage ?: "تعذر تشغيل ماسح الباركود" }
+        pendingScanAction.value = onScanned
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            scanLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.ALL_CODE_TYPES)
+                    .setPrompt("وجّه الكاميرا نحو الباركود")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+            )
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

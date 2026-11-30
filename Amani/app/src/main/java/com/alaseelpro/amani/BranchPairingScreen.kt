@@ -40,16 +40,6 @@ fun BranchPairingScreen(viewModel: PosViewModel) {
     var pairingCode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val raw = result.contents
-        if (!raw.isNullOrBlank()) applyPairing(raw)
-        else { busy = false; message = "لم يتم قراءة رمز QR أو تم إلغاء المسح" }
-    }
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("وجّه الكاميرا نحو رمز QR").setBeepEnabled(false).setOrientationLocked(false))
-        else { busy = false; message = "يجب السماح باستخدام الكاميرا لمسح رمز QR" }
-    }
-
     fun applyPairing(rawValue: String) {
         val config = EncryptedChannelManager.parsePairingQr(rawValue.trim())?.takeIf { parsed ->
             runCatching {
@@ -93,6 +83,18 @@ fun BranchPairingScreen(viewModel: PosViewModel) {
             busy = false
         }
     }
+
+
+    val scanLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (!raw.isNullOrBlank()) applyPairing(raw)
+        else { busy = false; message = "لم يتم قراءة رمز QR أو تم إلغاء المسح" }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanLauncher.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("وجّه الكاميرا نحو رمز QR").setBeepEnabled(false).setOrientationLocked(false))
+        else { busy = false; message = "يجب السماح باستخدام الكاميرا لمسح رمز QR" }
+    }
+
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
