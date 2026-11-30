@@ -101,10 +101,10 @@ object DatabaseBackupManager {
                     val descriptor = resolver.openFileDescriptor(targetUri!!, "rwt")
                         ?: error("تعذر فتح ملف النسخة الدائمة للكتابة")
                     descriptor.use { pfd ->
-                        FileOutputStream(pfd.fileDescriptor).use { output ->
-                            FileInputStream(source).use { input -> input.copyTo(output) }
-                            output.fd.sync()
-                        }
+                        val output = FileOutputStream(pfd.fileDescriptor)
+                        FileInputStream(source).use { input -> input.copyTo(output) }
+                        output.flush()
+                        output.fd.sync()
                     }
                     val updatedAt = System.currentTimeMillis()
                     preferences(appContext).edit().putLong(PREF_LAST_UPDATED, updatedAt).apply()
@@ -123,10 +123,10 @@ object DatabaseBackupManager {
                     val fileName = "Arjwan_Backup_$stamp.db"
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.sqlite3")
-                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AmaniBackups")
-                            put(MediaStore.Downloads.IS_PENDING, 1)
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.sqlite3")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AmaniBackups")
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
                         }
                         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                             ?: error("تعذر إنشاء النسخة داخل التنزيلات")
@@ -135,7 +135,7 @@ object DatabaseBackupManager {
                                 FileInputStream(source).use { input -> input.copyTo(output) }
                                 output.flush()
                             } ?: error("تعذر فتح ملف النسخة داخل التنزيلات")
-                            val completed = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                            val completed = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                             context.contentResolver.update(uri, completed, null, null)
                         } catch (error: Throwable) {
                             context.contentResolver.delete(uri, null, null)
@@ -237,7 +237,7 @@ object DatabaseBackupManager {
                         check(staging.copyTo(replacement, overwrite = true).length() == staging.length()) {
                             "تعذر تجهيز ملف الاستعادة كاملاً"
                         }
-                        FileInputStream(replacement).use { it.fd.sync() }
+                        java.io.RandomAccessFile(replacement, "rw").use { it.fd.sync() }
                         PosDatabase.closeAndResetInstance()
                         try {
                             File(appContext.getDatabasePath("$DATABASE_FILE_NAME-wal").absolutePath).delete()
