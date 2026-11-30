@@ -148,12 +148,19 @@ object SupplierStatementPdfHelper {
         try {
             beginPage(true)
             rows.forEach { row ->
-                if (y + 40f > PAGE_HEIGHT - 38f) { finishPage(); beginPage(false) }
+                val detailLines = wrapText(row.details, widths[2] - 10f, regular, maxLines = 5)
+                val rowHeight = maxOf(40f, detailLines.size * 12f + 16f)
+                if (y + rowHeight > PAGE_HEIGHT - 38f) { finishPage(); beginPage(false) }
                 val top = y
-                canvas!!.drawRect(left, top, right, top + 40f, stroke)
-                val cells = arrayOf(row.date, row.reference, row.details, row.payment, fmt(row.amount), fmt(row.balance))
-                cells.indices.forEach { i -> drawRight(cells[i], rights[i] - 4f, top + 23f, if (i == 5) bold else regular, widths[i] - 7f) }
-                y += 40f
+                canvas!!.drawRect(left, top, right, top + rowHeight, stroke)
+                val cells = arrayOf(row.date, row.reference, "", row.payment, fmt(row.amount), fmt(row.balance))
+                cells.indices.filter { it != 2 }.forEach { i ->
+                    drawRight(cells[i], rights[i] - 4f, top + rowHeight / 2f + 3f, if (i == 5) bold else regular, widths[i] - 7f)
+                }
+                detailLines.forEachIndexed { index, line ->
+                    drawRight(line, rights[2] - 4f, top + 13f + index * 12f, regular, widths[2] - 7f)
+                }
+                y += rowHeight
             }
             if (y + 88f > PAGE_HEIGHT - 35f) { finishPage(); beginPage(false) }
             val top = y + 8f
@@ -204,6 +211,29 @@ object SupplierStatementPdfHelper {
         val chooser = Intent.createChooser(send, "مشاركة كشف حساب المورد PDF")
         if (context !is android.app.Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(chooser)
+    }
+
+    private fun wrapText(text: String, maxWidth: Float, paint: Paint, maxLines: Int): List<String> {
+        if (text.isBlank()) return listOf("")
+        val words = text.split(Regex("\\s+"))
+        val lines = mutableListOf<String>()
+        var current = ""
+        words.forEach { word ->
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) lines += current
+                current = word
+            }
+        }
+        if (current.isNotEmpty()) lines += current
+        if (lines.size <= maxLines) return lines
+        val visible = lines.take(maxLines).toMutableList()
+        var last = visible.last()
+        while (last.isNotEmpty() && paint.measureText("$last…") > maxWidth) last = last.dropLast(1)
+        visible[visible.lastIndex] = "$last…"
+        return visible
     }
 
     private fun fmt(value: Double): String = money.format(value)
