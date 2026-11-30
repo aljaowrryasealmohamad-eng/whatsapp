@@ -104,7 +104,8 @@ data class BranchEntity(
     val branchName: String,
     val isActive: Boolean = true,
     val lastSyncAt: Long = 0L,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val allowPurchases: Boolean = false
 )
 
 
