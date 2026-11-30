@@ -7,6 +7,10 @@ import com.alaseelpro.amani.data.local.InvoiceEntity
 import com.alaseelpro.amani.data.local.InvoiceItemEntity
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.data.local.BranchEntity
+import com.alaseelpro.amani.data.local.SupplierEntity
+import com.alaseelpro.amani.data.local.PurchaseEntity
+import com.alaseelpro.amani.data.local.PurchaseItemEntity
+import com.alaseelpro.amani.data.local.SupplierLedgerEntity
 import com.alaseelpro.amani.sync.channel.AesGcmCrypto
 import com.alaseelpro.amani.sync.channel.EncryptedEnvelope
 import com.alaseelpro.amani.sync.channel.SyncMessageType
@@ -160,7 +164,9 @@ class DirectMainPointServer(
                     targetPointCode = receiver,
                     payloadJson = gson.toJson(mapOf(
                         "products" to dao.getAllProductsOnce(),
-                        "customers" to dao.getAllCustomersOnce()
+                        "customers" to dao.getAllCustomersOnce(),
+                        "allowPurchases" to branch.allowPurchases,
+                        "suppliers" to if (branch.allowPurchases) dao.getAllSuppliersOnce() else emptyList<SupplierEntity>()
                     ))
                 )
                 val aad = settings.channelId + "|" + packet.senderPointCode + "|" +
@@ -198,10 +204,15 @@ class DirectMainPointServer(
             packet.senderPointCode == envelope.senderPointCode &&
             packet.targetPointCode == envelope.targetPointCode) { "Encrypted packet identity mismatch" }
 
+        if (packet.type in setOf(SyncMessageType.PURCHASE_PUSH, SyncMessageType.SUPPLIER_PAYMENT_PUSH)) {
+            require(branch.allowPurchases) { "الفرع غير مخوّل باستخدام المشتريات والموردين" }
+        }
         when (packet.type) {
             SyncMessageType.INVOICE_PUSH -> acceptInvoice(packet)
             SyncMessageType.PAYMENT_PUSH -> acceptPayment(packet)
             SyncMessageType.CUSTOMER_PUSH -> acceptCustomer(packet)
+            SyncMessageType.PURCHASE_PUSH -> acceptPurchase(packet)
+            SyncMessageType.SUPPLIER_PAYMENT_PUSH -> acceptSupplierPayment(packet)
             else -> error("Packet type is not accepted by the main point")
         }
         dao.updateBranchLastSync(envelope.senderPointCode, System.currentTimeMillis())
@@ -265,6 +276,65 @@ class DirectMainPointServer(
             )
         }
         dao.saveRemoteInvoiceAtomically(invoice, items)
+    }
+
+    private suspend fun acceptPurchase(packet: SyncPacket) {
+        val data = JSONObject(packet.payloadJson)
+        val supplierId = data.getString("supplierId")
+        if (dao.getSupplier(supplierId) == null) {
+            val supplierJson = data.optJSONObject("supplier")
+            val supplier = SupplierEntity(
+                supplierId = supplierId,
+                name = supplierJson?.optString("name")?.takeIf { !it.isNullOrBlank() } ?: data.optString("supplierName"),
+                phone = supplierJson?.optString("phone").orEmpty(),
+                notes = supplierJson?.optString("notes").orEmpty(),
+                updatedAt = packet.createdAt
+            )
+            dao.upsertSupplier(supplier)
+        }
+        val purchaseId = data.getString("purchaseUuid")
+        if (dao.purchaseExists(purchaseId)) return
+        val purchase = PurchaseEntity(
+            purchaseUuid = purchaseId,
+            purchaseNumber = data.getString("purchaseNumber"),
+            pointCode = packet.senderPointCode,
+            supplierInvoiceRef = data.optString("supplierInvoiceRef"),
+            supplierId = supplierId,
+            supplierName = data.optString("supplierName"),
+            paymentMethod = data.getString("paymentMethod"),
+            subtotal = data.getDouble("subtotal"),
+            discount = data.optDouble("discount", 0.0),
+            total = data.getDouble("total"),
+            createdAt = data.optLong("createdAt", packet.createdAt),
+            syncStatus = "SYNCED"
+        )
+        val array = data.optJSONArray("items") ?: JSONArray()
+        val items = (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            PurchaseItemEntity(
+                itemUuid = item.optString("itemUuid").ifBlank { java.util.UUID.randomUUID().toString() },
+                purchaseUuid = purchaseId,
+                productId = item.optString("productId").takeIf { it.isNotBlank() && it != "null" },
+                itemName = item.getString("itemName"),
+                quantity = item.getInt("quantity"),
+                unitCost = item.getDouble("unitCost"),
+                lineTotal = item.getDouble("lineTotal")
+            )
+        }
+        dao.saveRemotePurchaseAtomically(purchase, items)
+    }
+
+    private suspend fun acceptSupplierPayment(packet: SyncPacket) {
+        val data = JSONObject(packet.payloadJson)
+        val entry = SupplierLedgerEntity(
+            ledgerId = data.getString("ledgerId"),
+            supplierId = data.getString("supplierId"),
+            createdAt = data.optLong("createdAt", packet.createdAt),
+            description = data.optString("description", "سند صرف وارد من الفرع"),
+            paidToSupplier = data.getDouble("amount"),
+            balanceAfter = data.optDouble("balanceAfter", 0.0)
+        )
+        dao.saveRemoteSupplierPaymentAtomically(entry)
     }
 
     private suspend fun acceptPayment(packet: SyncPacket) {
