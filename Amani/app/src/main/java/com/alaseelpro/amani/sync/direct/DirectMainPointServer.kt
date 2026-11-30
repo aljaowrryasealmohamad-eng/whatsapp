@@ -358,31 +358,34 @@ class DirectMainPointServer(
     }
 }
 
-fun getDeviceIpv4Addresses(): List<String> {
-    return try {
-        val wifiIps = mutableListOf<String>()
-        val vpnIps = mutableListOf<String>()
-        val otherIps = mutableListOf<String>()
+data class DetectedIp(val ip: String, val label: String)
 
+fun getDeviceIpv4Addresses(): List<DetectedIp> {
+    return try {
+        val result = mutableListOf<DetectedIp>()
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+
         for (intf in interfaces) {
             if (!intf.isUp || intf.isLoopback) continue
             val name = intf.name.lowercase()
-            if (name.contains("rmnet") || name.contains("ccmni") || name.contains("dummy") || name.contains("clat")) continue
 
             for (addr in intf.inetAddresses) {
                 if (addr.isLoopbackAddress || addr !is Inet4Address) continue
                 val ip = addr.hostAddress ?: continue
-                if (ip.startsWith("192.0.0.") || ip.startsWith("169.254.")) continue
+                val parts = ip.split(".").mapNotNull { it.toIntOrNull() }
+                if (parts.size != 4) continue
 
-                when {
-                    name.startsWith("wlan") || name.startsWith("ap") -> wifiIps.add(ip)
-                    ip.startsWith("100.") || name.startsWith("tun") -> vpnIps.add(ip)
-                    else -> otherIps.add(ip)
+                // Tailscale: tun interface and CGNAT range 100.64.0.0/10 only.
+                if (name.startsWith("tun") && parts[0] == 100 && parts[1] in 64..127) {
+                    result.add(DetectedIp(ip, "Tailscale (ثابت عن بُعد)"))
+                }
+                // Local Wi-Fi or access-point interface only.
+                else if (name.startsWith("wlan") || name.startsWith("ap")) {
+                    result.add(DetectedIp(ip, "Wi-Fi (محلي)"))
                 }
             }
         }
-        (wifiIps + vpnIps + otherIps).distinct()
+        result.distinctBy { it.ip }
     } catch (_: Exception) {
         emptyList()
     }
