@@ -33,6 +33,8 @@ import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.core.content.ContextCompat
+import com.alaseelpro.amani.data.backup.DatabaseBackupManager
+import android.net.Uri
 
 @Composable
 fun PrinterSettingsScreen(viewModel: PosViewModel) {
@@ -42,7 +44,15 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     }
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val invoices by viewModel.invoices.collectAsState()
     val scope = rememberCoroutineScope()
+    var persistentFolderLinked by remember { mutableStateOf(DatabaseBackupManager.hasPersistentTree(context)) }
+    var persistentLastUpdated by remember { mutableLongStateOf(DatabaseBackupManager.getLastUpdatedAt(context)) }
+    var restorePromptDismissed by remember {
+        mutableStateOf(context.getSharedPreferences("amani_database_backup", android.content.Context.MODE_PRIVATE)
+            .getBoolean("restore_prompt_dismissed", false))
+    }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     val devices = remember { mutableStateListOf<PairedThermalPrinter>() }
     val found = remember { mutableStateListOf<String>() }
     var storeName by remember(settings?.id) { mutableStateOf(settings?.storeName.orEmpty()) }
@@ -59,6 +69,27 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
+    val persistentTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { DatabaseBackupManager.savePersistentTreeUri(context, uri) }
+                .onSuccess {
+                    persistentFolderLinked = true
+                    message = "تم ربط مجلد الملف الدائم"
+                    scope.launch {
+                        DatabaseBackupManager.syncToPersistentMasterFile(context)
+                            .onSuccess {
+                                persistentLastUpdated = DatabaseBackupManager.getLastUpdatedAt(context)
+                                message = "تم إنشاء/تحديث ملف ${DatabaseBackupManager.MASTER_FILE_NAME}"
+                            }
+                            .onFailure { message = it.localizedMessage ?: "تعذر تحديث الملف الدائم" }
+                    }
+                }
+                .onFailure { message = it.localizedMessage ?: "تعذر حفظ صلاحية المجلد" }
+        }
+    }
+    val restoreDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestoreUri = uri
+    }
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants.values.all { it }) runCatching { EscPosBluetoothPrinter.getPairedPrinters(context) }
             .onSuccess { devices.clear(); devices.addAll(it) }.onFailure { message = it.message }
@@ -85,6 +116,53 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("الإعدادات", style = MaterialTheme.typography.headlineSmall)
         if (current == null) CircularProgressIndicator() else {
+            if (invoices.isEmpty() && !restorePromptDismissed) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("هل لديك ملف قاعدة بيانات سابق (arjwan_master.db)؟", style = MaterialTheme.typography.titleMedium)
+                        Text("إذا كنت قد استخدمت أرجوان الخير سابقاً، يمكنك اختيار النسخة السابقة لاستعادة فواتيرك وعملائك ومخزونك وإعداداتك.")
+                        Button(onClick = { restoreDocumentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("استعادة بياناتي السابقة")
+                        }
+                        TextButton(onClick = {
+                            restorePromptDismissed = true
+                            context.getSharedPreferences("amani_database_backup", android.content.Context.MODE_PRIVATE)
+                                .edit().putBoolean("restore_prompt_dismissed", true).apply()
+                        }) { Text("ليس الآن") }
+                    }
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("قاعدة البيانات الدائمة والنسخ الاحتياطي", style = MaterialTheme.typography.titleMedium)
+                    val formattedUpdate = if (persistentLastUpdated > 0L)
+                        SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale("ar")).format(Date(persistentLastUpdated))
+                    else "لم يحدث تحديث بعد"
+                    Text(
+                        if (persistentFolderLinked) "مرتبط بملف arjwan_master.db — آخر تحديث تلقائي: $formattedUpdate"
+                        else "غير مرتبط بعد — اختر مجلداً لحفظ ملف arjwan_master.db بشكل دائم"
+                    )
+                    OutlinedButton(onClick = { persistentTreePicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("ربط مجلد الملف الدائم (تحديث تلقائي في نفس الملف)")
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            DatabaseBackupManager.exportBackupToDownloads(context)
+                                .onSuccess { message = "تم تصدير النسخة إلى التنزيلات/AmaniBackups/${it.name}" }
+                                .onFailure { message = it.localizedMessage ?: "تعذر تصدير النسخة الاحتياطية" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("تصدير نسخة احتياطية إلى التنزيلات") }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            runCatching { DatabaseBackupManager.shareBackupFile(context) }
+                                .onFailure { message = it.localizedMessage ?: "تعذرت مشاركة النسخة" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("مشاركة النسخة (Drive / واتساب)") }
+                    OutlinedButton(onClick = { restoreDocumentPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("استعادة قاعدة بيانات (.db)")
+                    }
+                }
+            }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("بيانات المؤسسة", style = MaterialTheme.typography.titleMedium)
@@ -206,6 +284,23 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
             }, modifier = Modifier.fillMaxWidth()) { Text("طباعة تجريبية") }
             DirectSyncSettingsCard(viewModel, current)
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            pendingRestoreUri?.let { uri ->
+                AlertDialog(
+                    onDismissRequest = { pendingRestoreUri = null },
+                    title = { Text("تأكيد استعادة قاعدة البيانات") },
+                    text = { Text("سيتم استبدال البيانات الحالية بمحتوى الملف المحدد، ثم سيُعاد تشغيل التطبيق. تأكد من تصدير نسخة احتياطية حالية قبل المتابعة.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            pendingRestoreUri = null
+                            scope.launch {
+                                DatabaseBackupManager.restoreFromUri(context, uri)
+                                    .onFailure { message = it.localizedMessage ?: "تعذرت استعادة قاعدة البيانات" }
+                            }
+                        }) { Text("استعادة") }
+                    },
+                    dismissButton = { TextButton(onClick = { pendingRestoreUri = null }) { Text("إلغاء") } }
+                )
+            }
         }
     }
 }
