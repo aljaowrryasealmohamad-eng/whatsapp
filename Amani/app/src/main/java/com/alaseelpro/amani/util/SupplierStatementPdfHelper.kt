@@ -32,7 +32,7 @@ enum class SupplierStatementFilter(val arabicLabel: String, val fileSuffix: Stri
 
 data class SupplierStatementRow(
     val timestamp: Long, val date: String, val reference: String, val details: String,
-    val payment: String, val amount: Double, val credit: Double, val paid: Double, val balance: Double
+    val payment: String, val amount: Double, val credit: Double, val paid: Double, val balance: Double, val category: String
 )
 
 object SupplierStatementPdfHelper {
@@ -58,7 +58,7 @@ object SupplierStatementPdfHelper {
                 listOf(p.purchaseNumber, p.supplierInvoiceRef).filter { it.isNotBlank() }.joinToString(" / "),
                 "فاتورة مشتريات: $detail", payment, p.total,
                 if (p.paymentMethod == "CREDIT") p.total else 0.0,
-                0.0, 0.0)
+                0.0, 0.0, p.paymentMethod)
         }
         ledger.forEach { entry ->
             if (entry.paidToSupplier <= 0.0) return@forEach
@@ -70,12 +70,20 @@ object SupplierStatementPdfHelper {
                 SupplierStatementFilter.CASH -> !card
             }
             if (include) rows += SupplierStatementRow(entry.createdAt, date(entry.createdAt), "سند صرف",
-                entry.description, if (card) "الشبكة" else "نقدي", entry.paidToSupplier, 0.0, entry.paidToSupplier, 0.0)
+                entry.description, if (card) "الشبكة" else "نقدي", entry.paidToSupplier, 0.0, entry.paidToSupplier, 0.0, if (card) "CARD" else "CASH")
         }
         var balance = 0.0
-        return rows.sortedWith(compareBy<SupplierStatementRow> { it.timestamp }.thenBy { it.reference }).map {
+        val balancedRows = rows.sortedWith(compareBy<SupplierStatementRow> { it.timestamp }.thenBy { it.reference }).map {
             balance += it.credit - it.paid
             it.copy(balance = balance)
+        }
+        return balancedRows.filter { row ->
+            when (filter) {
+                SupplierStatementFilter.ALL -> true
+                SupplierStatementFilter.CREDIT -> row.category == "CREDIT"
+                SupplierStatementFilter.CARD -> row.category == "CARD"
+                SupplierStatementFilter.CASH -> row.category == "CASH"
+            }
         }
     }
 
