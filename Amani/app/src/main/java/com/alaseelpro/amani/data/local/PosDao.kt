@@ -55,6 +55,9 @@ abstract class PosDao {
     abstract fun observeSupplierPurchases(supplierId: String): Flow<List<PurchaseWithItems>>
     @Query("SELECT * FROM supplier_ledger WHERE supplierId = :supplierId ORDER BY createdAt ASC, ledgerId ASC")
     abstract fun observeSupplierLedger(supplierId: String): Flow<List<SupplierLedgerEntity>>
+    @Query("UPDATE purchases SET syncStatus = 'SYNCED' WHERE purchaseUuid IN (:purchaseUuids)")
+    abstract suspend fun markPurchasesSynced(purchaseUuids: List<String>): Int
+
     @Query("SELECT EXISTS(SELECT 1 FROM purchases WHERE purchaseUuid = :uuid)")
     abstract suspend fun purchaseExists(uuid: String): Boolean
     @Query("SELECT EXISTS(SELECT 1 FROM supplier_ledger WHERE ledgerId = :ledgerId)")
