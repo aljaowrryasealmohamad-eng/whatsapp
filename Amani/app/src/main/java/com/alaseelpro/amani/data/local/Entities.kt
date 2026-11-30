@@ -12,7 +12,8 @@ data class ProductEntity(
     @PrimaryKey val productId: String = UUID.randomUUID().toString(),
     val name: String, val barcode: String?, val price: Double,
     val isActive: Boolean = true, val updatedAt: Long = System.currentTimeMillis(),
-    @ColumnInfo(defaultValue = "0") val stockQty: Int = 0, @ColumnInfo(defaultValue = "5") val minStockAlert: Int = 5
+    @ColumnInfo(defaultValue = "0") val stockQty: Int = 0, @ColumnInfo(defaultValue = "5") val minStockAlert: Int = 5,
+    @ColumnInfo(defaultValue = "0") val costPrice: Double = 0.0
 )
 
 @Entity(indices = [Index("phone")])
