@@ -15,6 +15,8 @@ import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.channel.HttpRelayTransport
 import kotlinx.coroutines.Dispatchers
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.util.Locale
 import com.alaseelpro.amani.data.local.ProductEntity
 import com.alaseelpro.amani.data.local.SupplierEntity
@@ -268,6 +270,14 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     val result = runCatching {
                         EncryptedSyncWorker.syncNow(getApplication())
                         "اكتملت المزامنة المباشرة بنجاح"
+                    }.recoverCatching { error ->
+                        if (isMainUnavailable(error)) {
+                            throw IllegalStateException(
+                                "بانتظار اتصال الجوال الرئيسي أو تفعيل Tailscale — ستتم المزامنة تلقائياً فور توفره",
+                                error
+                            )
+                        }
+                        throw error
                     }
                     // Silent runs persist sync status in Room without UI messages.
                     if (!silent) kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
@@ -284,6 +294,15 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun isMainUnavailable(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is ConnectException || current is SocketTimeoutException) return true
+            current = current.cause
+        }
+        return false
     }
 
     fun testConnectionToMain(onResult: (Result<String>) -> Unit = {}) {
