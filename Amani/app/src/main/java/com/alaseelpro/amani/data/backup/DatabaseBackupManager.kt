@@ -23,6 +23,8 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 object DatabaseBackupManager {
     const val MASTER_FILE_NAME = "arjwan_master.db"
@@ -243,9 +245,11 @@ object DatabaseBackupManager {
                             File(appContext.getDatabasePath("$DATABASE_FILE_NAME-wal").absolutePath).delete()
                             File(appContext.getDatabasePath("$DATABASE_FILE_NAME-shm").absolutePath).delete()
                             File(appContext.getDatabasePath("$DATABASE_FILE_NAME-journal").absolutePath).delete()
-                            check(replacement.renameTo(databaseFile)) {
-                                "تعذر استبدال قاعدة البيانات؛ لم يتم إكمال الاستعادة"
-                            }
+                            Files.move(
+                                replacement.toPath(),
+                                databaseFile.toPath(),
+                                StandardCopyOption.REPLACE_EXISTING
+                            )
                         } catch (restoreError: Throwable) {
                             if (databaseFile.exists()) PosDatabase.getInstance(appContext)
                             throw restoreError
