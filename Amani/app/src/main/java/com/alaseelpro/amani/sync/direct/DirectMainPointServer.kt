@@ -40,7 +40,7 @@ class DirectMainPointServer(
     context: android.content.Context,
     private val scope: CoroutineScope,
     private val port: Int = 8765
- ) {
+) {
     private val appContext = context.applicationContext
     private val dao = PosDatabase.getInstance(appContext).posDao()
     private val gson = Gson()
