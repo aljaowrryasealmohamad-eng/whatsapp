@@ -1,6 +1,8 @@
 package com.alaseelpro.amani.data.local
 
 import androidx.room.Dao
+import androidx.room.Embedded
+import androidx.room.Relation
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -15,9 +17,121 @@ data class InvoiceLineInput(val name: String, val quantity: Double, val unitPric
 
 data class CustomerSummary(val totalReceivables: Double, val customerCount: Int, val creditLimitReachedCount: Int)
 
+data class PurchaseWithItems(@Embedded val purchase: PurchaseEntity, @Relation(parentColumn = "purchaseUuid", entityColumn = "purchaseUuid") val items: List<PurchaseItemEntity>)
+
 @Dao
 abstract class PosDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertInvoice(invoice: InvoiceEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertSupplier(supplier: SupplierEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSupplier(supplier: SupplierEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) abstract suspend fun upsertSuppliers(suppliers: List<SupplierEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertPurchase(purchase: PurchaseEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertPurchaseItems(items: List<PurchaseItemEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRemotePurchase(purchase: PurchaseEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRemotePurchaseItems(items: List<PurchaseItemEntity>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertSupplierLedger(entry: SupplierLedgerEntity): Long
+
+    @Query("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE")
+    abstract fun observeSuppliers(): Flow<List<SupplierEntity>>
+    @Query("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE")
+    abstract suspend fun getAllSuppliersOnce(): List<SupplierEntity>
+    @Query("SELECT * FROM suppliers WHERE supplierId = :supplierId LIMIT 1")
+    abstract suspend fun getSupplier(supplierId: String): SupplierEntity?
+    @Transaction
+    @Query("SELECT * FROM purchases ORDER BY createdAt DESC, purchaseNumber DESC")
+    abstract fun observePurchasesWithItems(): Flow<List<PurchaseWithItems>>
+    @Transaction
+    @Query("SELECT * FROM purchases WHERE supplierId = :supplierId ORDER BY createdAt ASC, purchaseNumber ASC")
+    abstract fun observeSupplierPurchases(supplierId: String): Flow<List<PurchaseWithItems>>
+    @Query("SELECT * FROM supplier_ledger WHERE supplierId = :supplierId ORDER BY createdAt ASC, ledgerId ASC")
+    abstract fun observeSupplierLedger(supplierId: String): Flow<List<SupplierLedgerEntity>>
+    @Query("SELECT EXISTS(SELECT 1 FROM purchases WHERE purchaseUuid = :uuid)")
+    abstract suspend fun purchaseExists(uuid: String): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM supplier_ledger WHERE ledgerId = :ledgerId)")
+    abstract suspend fun supplierLedgerExists(ledgerId: String): Boolean
+    @Query("SELECT COUNT(*) FROM purchases WHERE pointCode = :pointCode")
+    abstract suspend fun countPurchasesForPoint(pointCode: String): Int
+    @Query("UPDATE branches SET allowPurchases = :allow WHERE pointCode = :pointCode")
+    abstract suspend fun updateBranchPurchasesPermission(pointCode: String, allow: Boolean): Int
+    @Query("UPDATE ProductEntity SET stockQty = stockQty + :quantity, costPrice = :unitCost, updatedAt = :updatedAt WHERE productId = :productId AND isActive = 1")
+    abstract suspend fun addPurchasedStock(productId: String, quantity: Int, unitCost: Double, updatedAt: Long): Int
+    @Query("UPDATE suppliers SET balanceOwed = :balance, updatedAt = :updatedAt WHERE supplierId = :supplierId")
+    abstract suspend fun setSupplierBalance(supplierId: String, balance: Double, updatedAt: Long): Int
+
+    @Transaction
+    open suspend fun commitPurchaseAtomically(purchase: PurchaseEntity, items: List<PurchaseItemEntity>) {
+        require(items.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
+        require(purchase.paymentMethod in setOf("CASH", "CARD", "CREDIT")) { "طريقة الدفع غير صحيحة" }
+        require(purchase.subtotal.isFinite() && purchase.discount.isFinite() && purchase.total.isFinite() && purchase.subtotal >= 0.0 && purchase.discount >= 0.0 && purchase.discount <= purchase.subtotal && kotlin.math.abs(purchase.total - (purchase.subtotal - purchase.discount)) < 0.000001) { "إجمالي فاتورة المشتريات غير صحيح" }
+        require(items.all { it.purchaseUuid == purchase.purchaseUuid && it.quantity > 0 && it.unitCost.isFinite() && it.unitCost >= 0.0 && it.lineTotal.isFinite() && kotlin.math.abs(it.lineTotal - it.quantity * it.unitCost) < 0.000001 }) { "تفاصيل فاتورة المشتريات غير صحيحة" }
+        val settings = getSettings() ?: error("إعدادات نقطة البيع غير موجودة")
+        if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) check(!settings.isMainPoint && settings.canAccessPurchases) { "صلاحية المشتريات والموردين غير ممنوحة لهذا الفرع" }
+        val supplier = getSupplier(purchase.supplierId) ?: error("المورد المحدد غير موجود")
+        check(purchase.pointCode == settings.pointCode) { "رمز نقطة البيع لا يطابق إعدادات الجهاز" }
+        insertPurchase(purchase)
+        insertPurchaseItems(items)
+        items.filter { it.productId != null }.forEach { item ->
+            check(addPurchasedStock(item.productId!!, item.quantity, item.unitCost, purchase.createdAt) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: \${item.itemName}" }
+        }
+        if (purchase.paymentMethod == "CREDIT") {
+            val balance = supplier.balanceOwed + purchase.total
+            check(setSupplierBalance(supplier.supplierId, balance, purchase.createdAt) == 1) { "تعذر تحديث رصيد المورد" }
+            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة \${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
+        }
+        if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
+            val payloadItems = org.json.JSONArray().apply {
+                items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId).put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal)) }
+            }
+            insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_PUSH", entityUuid = purchase.purchaseUuid,
+                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
+        }
+    }
+
+    @Transaction
+    open suspend fun commitSupplierPaymentAtomically(supplierId: String, amount: Double, paymentMethod: String, note: String? = null): SupplierLedgerEntity {
+        require(amount.isFinite() && amount > 0.0) { "مبلغ سند الصرف يجب أن يكون أكبر من صفر" }
+        require(paymentMethod in setOf("CASH", "CARD")) { "طريقة صرف غير مدعومة" }
+        val settings = getSettings() ?: error("إعدادات نقطة البيع غير موجودة")
+        if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) check(!settings.isMainPoint && settings.canAccessPurchases) { "صلاحية المشتريات والموردين غير ممنوحة لهذا الفرع" }
+        val supplier = getSupplier(supplierId) ?: error("المورد غير موجود")
+        check(amount <= supplier.balanceOwed + 0.000001) { "مبلغ السداد أكبر من رصيد المورد المستحق" }
+        val now = System.currentTimeMillis()
+        val balance = (supplier.balanceOwed - amount).coerceAtLeast(0.0)
+        check(setSupplierBalance(supplierId, balance, now) == 1) { "تعذر تحديث رصيد المورد" }
+        val ledgerId = java.util.UUID.randomUUID().toString()
+        val entry = SupplierLedgerEntity(ledgerId = ledgerId, supplierId = supplierId, createdAt = now, description = "سند صرف للمورد - $paymentMethod" + (note?.trim()?.takeIf { it.isNotEmpty() }?.let { " - $it" } ?: ""), paidToSupplier = amount, balanceAfter = balance)
+        insertSupplierLedger(entry)
+        if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
+            insertOutbox(SyncOutboxEntity(entityType = "SUPPLIER_PAYMENT_PUSH", entityUuid = ledgerId,
+                payloadJson = org.json.JSONObject().put("ledgerId", ledgerId).put("supplierId", supplierId).put("createdAt", now).put("description", entry.description).put("amount", amount).put("balanceAfter", balance).toString(), createdAt = now))
+        }
+        return entry
+    }
+
+    @Transaction
+    open suspend fun saveRemotePurchaseAtomically(purchase: PurchaseEntity, items: List<PurchaseItemEntity>) {
+        if (purchaseExists(purchase.purchaseUuid)) return
+        val supplier = getSupplier(purchase.supplierId) ?: error("المورد غير موجود لاستقبال فاتورة المشتريات")
+        check(insertRemotePurchase(purchase.copy(syncStatus = "SYNCED")) != -1L) { "تعذر حفظ فاتورة المشتريات الواردة" }
+        if (items.isNotEmpty()) insertRemotePurchaseItems(items)
+        items.filter { it.productId != null }.forEach { addPurchasedStock(it.productId!!, it.quantity, it.unitCost, purchase.createdAt) }
+        if (purchase.paymentMethod == "CREDIT") {
+            val balance = supplier.balanceOwed + purchase.total
+            setSupplierBalance(supplier.supplierId, balance, purchase.createdAt)
+            insertSupplierLedger(SupplierLedgerEntity(ledgerId = "purchase-" + purchase.purchaseUuid, supplierId = supplier.supplierId, createdAt = purchase.createdAt, description = "فاتورة مشتريات آجلة \${purchase.purchaseNumber}", creditForSupplier = purchase.total, balanceAfter = balance))
+        }
+    }
+
+    @Transaction
+    open suspend fun saveRemoteSupplierPaymentAtomically(entry: SupplierLedgerEntity) {
+        if (supplierLedgerExists(entry.ledgerId)) return
+        val supplier = getSupplier(entry.supplierId) ?: error("المورد غير موجود لسند الصرف الوارد")
+        require(entry.paidToSupplier > 0.0 && entry.paidToSupplier <= supplier.balanceOwed + 0.000001) { "سند الصرف أكبر من الرصيد المستحق أو غير صحيح" }
+        val balance = (supplier.balanceOwed - entry.paidToSupplier).coerceAtLeast(0.0)
+        check(setSupplierBalance(supplier.supplierId, balance, entry.createdAt) == 1) { "تعذر تحديث رصيد المورد" }
+        insertSupplierLedger(entry.copy(balanceAfter = balance))
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertInvoiceItems(items: List<InvoiceItemEntity>)
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertLedgerEntry(entry: CustomerLedgerEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertOutbox(entry: SyncOutboxEntity)
