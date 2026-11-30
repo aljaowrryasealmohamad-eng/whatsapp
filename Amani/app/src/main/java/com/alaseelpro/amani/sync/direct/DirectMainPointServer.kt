@@ -1,6 +1,7 @@
 package com.alaseelpro.amani.sync.direct
 
 import android.util.Log
+import com.alaseelpro.amani.data.backup.DatabaseBackupManager
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.CustomerLedgerEntity
 import com.alaseelpro.amani.data.local.InvoiceEntity
@@ -39,8 +40,9 @@ class DirectMainPointServer(
     context: android.content.Context,
     private val scope: CoroutineScope,
     private val port: Int = 8765
-) {
-    private val dao = PosDatabase.getInstance(context.applicationContext).posDao()
+ ) {
+    private val appContext = context.applicationContext
+    private val dao = PosDatabase.getInstance(appContext).posDao()
     private val gson = Gson()
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
@@ -216,6 +218,10 @@ class DirectMainPointServer(
             else -> error("Packet type is not accepted by the main point")
         }
         dao.updateBranchLastSync(envelope.senderPointCode, System.currentTimeMillis())
+        if (!BuildConfig.IS_BRANCH_APP && DatabaseBackupManager.hasPersistentTree(appContext)) {
+            DatabaseBackupManager.syncToPersistentMasterFile(appContext)
+                .onFailure { Log.w(TAG, "Persistent database backup after branch sync failed", it) }
+        }
     }
 
     private suspend fun acceptCustomer(packet: SyncPacket) {
