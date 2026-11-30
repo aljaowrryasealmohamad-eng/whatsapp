@@ -23,6 +23,8 @@ import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 // Shared sync entry point is also used by the branch settings screen for immediate feedback.
@@ -103,14 +105,27 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                 val latest = dao.getSettings() ?: initial
                 dao.updateSettings(latest.copy(lastSyncAt = System.currentTimeMillis(), lastSyncError = ""))
             } catch (error: Exception) {
-                val reason = error.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: error.javaClass.simpleName.ifBlank { "خطأ غير معروف أثناء المزامنة" }
+                val reason = if (isMainUnavailable(error)) {
+                    "بانتظار اتصال الجوال الرئيسي أو تفعيل Tailscale — ستتم المزامنة تلقائياً فور توفره"
+                } else {
+                    error.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: error.javaClass.simpleName.ifBlank { "تعذر إكمال المزامنة" }
+                }
                 runCatching {
                     val latest = dao.getSettings() ?: initial
                     dao.updateSettings(latest.copy(lastSyncError = reason))
                 }
                 throw IllegalStateException(reason, error)
             }
+        }
+
+        private fun isMainUnavailable(error: Throwable): Boolean {
+            var current: Throwable? = error
+            while (current != null) {
+                if (current is ConnectException || current is SocketTimeoutException) return true
+                current = current.cause
+            }
+            return false
         }
 
         private fun constraints() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
