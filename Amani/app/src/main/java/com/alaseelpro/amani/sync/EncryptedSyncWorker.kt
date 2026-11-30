@@ -93,6 +93,8 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     dao.markOutboxSynced(batch.map { it.first.outboxId })
                     val invoiceIds = batch.filter { it.first.entityType == "INVOICE" }.map { it.first.entityUuid }
                     if (invoiceIds.isNotEmpty()) dao.markInvoicesSynced(invoiceIds)
+                    val purchaseIds = batch.filter { it.first.entityType == "PURCHASE_PUSH" }.map { it.first.entityUuid }
+                    if (purchaseIds.isNotEmpty()) dao.markPurchasesSynced(purchaseIds)
                 }
 
                 if (envelopeIds.isNotEmpty()) {
