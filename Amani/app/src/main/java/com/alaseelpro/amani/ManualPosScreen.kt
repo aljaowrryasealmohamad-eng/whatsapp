@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.alaseelpro.amani.printer.EscPosBluetoothPrinter
 import com.alaseelpro.amani.printer.EscPosWifiPrinter
+import com.alaseelpro.amani.printer.SystemPrintHelper
 import com.alaseelpro.amani.printer.ReceiptBitmapRenderer
 import com.alaseelpro.amani.printer.ReceiptData
 import com.alaseelpro.amani.printer.ReceiptLine
@@ -528,7 +529,29 @@ fun ReceiptPreviewDialog(
     var printing by remember { mutableStateOf(false) }
 
     fun sendToPrinter() {
-        if (printerType == "WIFI") {
+        val useSystemPrint = settings?.paperWidthMm == 210 ||
+            printerType == "SYSTEM_PRINT" ||
+            (printerType == "WIFI_DIRECT" && printerIp.isBlank())
+        if (useSystemPrint) {
+            val invoice = invoiceWithItems
+            val config = settings
+            if (invoice == null || config == null) {
+                printMessage = "بيانات الفاتورة غير جاهزة للطباعة"
+                return
+            }
+            printing = true
+            runCatching {
+                val pdf = InvoicePdfHelper.createInvoicePdfFile(context, invoice, config)
+                SystemPrintHelper.printPdf(context, pdf, config.paperWidthMm)
+            }.onSuccess {
+                printMessage = "تم فتح شاشة الطباعة في أندرويد؛ اختر خدمة أو طابعة متاحة"
+            }.onFailure {
+                printMessage = it.message ?: "تعذر فتح شاشة الطباعة"
+            }
+            printing = false
+            return
+        }
+        if (printerType == "WIFI" || printerType == "WIFI_DIRECT") {
             if (printerIp.isBlank() || printerPort !in 1..65535) {
                 printMessage = "أدخل عنوان IP ومنفذ الطابعة من الإعدادات."
                 return
@@ -584,7 +607,7 @@ fun ReceiptPreviewDialog(
             Button(
                 enabled = !printing,
                 onClick = {
-                    if (printerType == "BLUETOOTH" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    if (printerType == "BLUETOOTH" && settings?.paperWidthMm != 210 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                         !EscPosBluetoothPrinter.hasRuntimePermissions(context)
                     ) {
                         permissionLauncher.launch(arrayOf(
@@ -595,7 +618,14 @@ fun ReceiptPreviewDialog(
                 }
             ) {
                 if (printing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Text(if (printerType == "WIFI") "طباعة عبر الشبكة" else "طباعة بلوتوث")
+                else Text(
+                    when {
+                        settings?.paperWidthMm == 210 || printerType == "SYSTEM_PRINT" ||
+                            (printerType == "WIFI_DIRECT" && printerIp.isBlank()) -> "طباعة عبر نظام أندرويد"
+                        printerType == "WIFI" || printerType == "WIFI_DIRECT" -> "طباعة عبر الشبكة"
+                        else -> "طباعة بلوتوث"
+                    }
+                )
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !printing) { Text("إغلاق") } }
