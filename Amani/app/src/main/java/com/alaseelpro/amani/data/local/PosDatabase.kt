@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(
-    entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class, BranchEntity::class],
-    version = 8,
+    entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class, BranchEntity::class, SupplierEntity::class, PurchaseEntity::class, PurchaseItemEntity::class, SupplierLedgerEntity::class],
+    version = 9,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -71,11 +71,28 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ProductEntity ADD COLUMN costPrice REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE branches ADD COLUMN allowPurchases INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN canAccessPurchases INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS suppliers (supplierId TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, balanceOwed REAL NOT NULL, notes TEXT NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchases (purchaseUuid TEXT NOT NULL PRIMARY KEY, purchaseNumber TEXT NOT NULL, pointCode TEXT NOT NULL, supplierInvoiceRef TEXT NOT NULL, supplierId TEXT NOT NULL, supplierName TEXT NOT NULL, paymentMethod TEXT NOT NULL, subtotal REAL NOT NULL, discount REAL NOT NULL, total REAL NOT NULL, createdAt INTEGER NOT NULL, syncStatus TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchases_supplierId ON purchases(supplierId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchases_createdAt ON purchases(createdAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchase_items (itemUuid TEXT NOT NULL PRIMARY KEY, purchaseUuid TEXT NOT NULL, productId TEXT, itemName TEXT NOT NULL, quantity INTEGER NOT NULL, unitCost REAL NOT NULL, lineTotal REAL NOT NULL, FOREIGN KEY(purchaseUuid) REFERENCES purchases(purchaseUuid) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_purchase_items_purchaseUuid ON purchase_items(purchaseUuid)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS supplier_ledger (ledgerId TEXT NOT NULL PRIMARY KEY, supplierId TEXT NOT NULL, createdAt INTEGER NOT NULL, description TEXT NOT NULL, creditForSupplier REAL NOT NULL, paidToSupplier REAL NOT NULL, balanceAfter REAL NOT NULL, FOREIGN KEY(supplierId) REFERENCES suppliers(supplierId) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_supplier_ledger_supplierId ON supplier_ledger(supplierId)")
+            }
+        }
+
         @Volatile private var INSTANCE: PosDatabase? = null
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -88,7 +105,7 @@ abstract class PosDatabase : RoomDatabase() {
             val now = System.currentTimeMillis()
             if (!com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
                 listOf(Triple("ماء", "628100000001", 1.0), Triple("قهوة", "628100000002", 8.0), Triple("دفتر", "628100000003", 5.0)).forEach { (name, barcode, price) ->
-                    db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt, stockQty, minStockAlert) VALUES (?, ?, ?, ?, ?, ?, 0, 5)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
+                    db.execSQL("INSERT INTO ProductEntity (productId, name, barcode, price, isActive, updatedAt, stockQty, minStockAlert, costPrice) VALUES (?, ?, ?, ?, ?, ?, 0, 5, 0)", arrayOf(UUID.randomUUID().toString(), name, barcode, price, 1, now))
                 }
                 listOf(Triple("عميل نقدي تجريبي", null, 0.0), Triple("عميل آجل تجريبي", "0500000000", 1000.0)).forEach { (name, phone, limit) ->
                     db.execSQL("INSERT INTO CustomerEntity (customerId, name, phone, creditLimit, balance, updatedAt) VALUES (?, ?, ?, ?, ?, ?)", arrayOf(UUID.randomUUID().toString(), name, phone, limit, 0.0, now))
