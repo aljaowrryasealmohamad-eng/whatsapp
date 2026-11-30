@@ -189,7 +189,8 @@ private fun InventoryProductsScreen(viewModel: PosViewModel) {
                     isActive = true,
                     updatedAt = System.currentTimeMillis(),
                     stockQty = qty,
-                    minStockAlert = alert
+                    minStockAlert = alert,
+                    costPrice = editing?.costPrice ?: 0.0
                 )
                 viewModel.saveProduct(product) { result ->
                     feedback = result.fold({ "تم حفظ الصنف" }, { it.message ?: "تعذر حفظ الصنف" })
