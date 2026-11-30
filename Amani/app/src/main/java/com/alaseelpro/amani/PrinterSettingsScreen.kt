@@ -404,6 +404,20 @@ private fun DirectSyncSettingsCard(viewModel: PosViewModel, current: LocalSettin
                         val sales by viewModel.observeBranchSalesTotal(branch.pointCode).collectAsState(initial = 0.0)
                         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Text(branch.pointCode + " — " + branch.branchName, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("صلاحية المشتريات والموردين", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = branch.allowPurchases,
+                                    onCheckedChange = { allow ->
+                                        viewModel.setBranchPurchasesPermission(branch.pointCode, allow) { result ->
+                                            message = result.fold(
+                                                { if (allow) "تم منح صلاحية المشتريات للفرع " + branch.pointCode else "تم سحب صلاحية المشتريات من الفرع " + branch.pointCode },
+                                                { it.localizedMessage ?: "تعذر تحديث صلاحية المشتريات" }
+                                            )
+                                        }
+                                    }
+                                )
+                            }
                             Text("إجمالي المبيعات: " + String.format(Locale.US, "%.2f ر.س", sales), style = MaterialTheme.typography.bodySmall)
                             Text(
                                 if (branch.lastSyncAt > 0L) "آخر اتصال: " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("ar")).format(Date(branch.lastSyncAt))
