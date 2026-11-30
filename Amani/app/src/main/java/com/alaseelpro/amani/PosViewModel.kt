@@ -180,6 +180,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = runCatching {
                 require(name.isNotBlank()) { "اسم المورد مطلوب" }
+                if (BuildConfig.IS_BRANCH_APP) check(dao.getSettings()?.canAccessPurchases == true) { "صلاحية المشتريات والموردين غير ممنوحة لهذا الفرع" }
                 val supplier = SupplierEntity(name = name.trim(), phone = phone.trim(), notes = notes.trim())
                 check(dao.insertSupplierIfMissing(supplier) != -1L) { "تعذر إضافة المورد" }
             }
