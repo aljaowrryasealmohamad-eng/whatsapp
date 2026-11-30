@@ -29,15 +29,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.printer.EscPosBluetoothPrinter
+import com.alaseelpro.amani.printer.EscPosWifiPrinter
 import com.alaseelpro.amani.printer.PairedThermalPrinter
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
@@ -45,6 +48,9 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
     val settings by viewModel.settings.collectAsState()
     val pendingCount by viewModel.pendingSyncCount.collectAsState()
     val devices = remember { androidx.compose.runtime.mutableStateListOf<PairedThermalPrinter>() }
+    val found = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     var printerType by remember(settings?.id) { mutableStateOf(settings?.printerType ?: "BLUETOOTH") }
     var printerIp by remember(settings?.id) { mutableStateOf(settings?.printerIp.orEmpty()) }
     var printerPort by remember(settings?.id) { mutableStateOf((settings?.printerPort ?: 9100).toString()) }
@@ -114,12 +120,21 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("إعدادات الطابعة", style = MaterialTheme.typography.titleMedium)
                     Text("نوع الاتصال")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = printerType == "BLUETOOTH", onClick = { printerType = "BLUETOOTH" })
-                        Text("بلوتوث")
-                        Spacer(Modifier.width(18.dp))
-                        RadioButton(selected = printerType == "WIFI", onClick = { printerType = "WIFI" })
-                        Text("واي فاي")
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = printerType == "BLUETOOTH", onClick = { printerType = "BLUETOOTH" })
+                            Text("بلوتوث (Bluetooth)")
+                            Spacer(Modifier.width(10.dp))
+                            RadioButton(selected = printerType == "WIFI", onClick = { printerType = "WIFI" })
+                            Text("واي فاي / راوتر (9100)")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = printerType == "WIFI_DIRECT", onClick = { printerType = "WIFI_DIRECT" })
+                            Text("واي فاي دايركت")
+                            Spacer(Modifier.width(10.dp))
+                            RadioButton(selected = printerType == "SYSTEM_PRINT", onClick = { printerType = "SYSTEM_PRINT" })
+                            Text("الطباعة الشاملة (A4 / NFC / Cloud / 4G)")
+                        }
                     }
                     if (printerType == "BLUETOOTH") {
                         Text(if (printerMac.isBlank()) "لم يتم اختيار طابعة" else "$printerName ($printerMac)")
@@ -144,27 +159,56 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                                 Text(device.name + " — " + device.address)
                             }
                         }
-                    } else {
+                    } else if (printerType == "WIFI" || printerType == "WIFI_DIRECT") {
                         OutlinedTextField(
                             value = printerIp, onValueChange = { printerIp = it },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP للطابعة") }, singleLine = true
+                            modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP للطابعة (اختياري لواي فاي دايركت)") },
+                            placeholder = { Text("192.168.1.100") }, singleLine = true
                         )
                         OutlinedTextField(
                             value = printerPort, onValueChange = { printerPort = it },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("منفذ TCP") }, singleLine = true
+                            modifier = Modifier.fillMaxWidth(), label = { Text("منفذ TCP (عادة 9100)") }, singleLine = true
                         )
+                        if (printerType == "WIFI") {
+                            OutlinedButton(enabled = !busy, onClick = {
+                                busy = true
+                                scope.launch {
+                                    runCatching { EscPosWifiPrinter(context).discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
+                                        .onSuccess { list ->
+                                            found.clear()
+                                            found.addAll(list.map { it.ipAddress })
+                                            message = if (list.isEmpty()) "لم يتم العثور على طابعات تستجيب على المنفذ" else "تم العثور على ${list.size} جهاز"
+                                        }.onFailure { message = it.message ?: "تعذر البحث عن الطابعات" }
+                                    busy = false
+                                }
+                            }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "جارٍ البحث..." else "البحث التلقائي في شبكة الواي فاي") }
+                            found.forEach { ip ->
+                                OutlinedButton(onClick = { printerIp = ip }, modifier = Modifier.fillMaxWidth()) {
+                                    RadioButton(selected = printerIp == ip, onClick = null)
+                                    Text("$ip:$printerPort")
+                                }
+                            }
+                        } else {
+                            Text("أدخل IP الطابعة للطباعة الحرارية المباشرة، أو اتركه فارغاً لاستخدام شاشة طباعة أندرويد.")
+                        }
+                    } else {
+                        Text("يفتح هذا الخيار شاشة الطباعة الأصلية في أندرويد وتعرض خدمات الطباعة المثبتة على الجهاز، بما فيها خدمات Mopria أو الشركات عند تثبيتها.")
                     }
                     Text("عرض الورق")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = paperWidth == 58, onClick = { paperWidth = 58 })
-                        Text("58mm")
-                        Spacer(Modifier.width(18.dp))
-                        RadioButton(selected = paperWidth == 80, onClick = { paperWidth = 80 })
-                        Text("80mm")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = paperWidth == 58, onClick = { paperWidth = 58 }); Text("58mm")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = paperWidth == 80, onClick = { paperWidth = 80 }); Text("80mm")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = paperWidth == 210, onClick = { paperWidth = 210 }); Text("A4")
+                        }
                     }
                     Button(onClick = {
                         val port = printerPort.toIntOrNull()
-                        if (printerType == "WIFI" && (printerIp.isBlank() || port == null || port !in 1..65535)) {
+                        if ((printerType == "WIFI" || (printerType == "WIFI_DIRECT" && printerIp.isNotBlank())) && (printerIp.isBlank() || port == null || port !in 1..65535)) {
                             message = "أدخل عنوان IP ومنفذاً صحيحاً"
                         } else {
                             viewModel.savePrinterSettings(current.copy(
