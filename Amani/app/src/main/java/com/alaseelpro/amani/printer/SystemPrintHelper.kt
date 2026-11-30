@@ -2,7 +2,7 @@ package com.alaseelpro.amani.printer
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.pdf.PrintedPdfDocument
+import android.content.ContextWrapper
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.print.PageRange
@@ -24,9 +24,18 @@ object SystemPrintHelper {
         require(paperWidthMm == 58 || paperWidthMm == 80 || paperWidthMm == 210) {
             "مقاس الورق غير مدعوم"
         }
-        val activity = context as? Activity
+        var current: Context? = context
+        var activity: Activity? = null
+        while (current != null) {
+            if (current is Activity) {
+                activity = current
+                break
+            }
+            current = (current as? ContextWrapper)?.baseContext
+        }
+        val hostActivity = activity
             ?: throw IllegalArgumentException("يلزم سياق Activity لفتح شاشة الطباعة")
-        val printManager = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+        val printManager = hostActivity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             ?: error("خدمة الطباعة غير متاحة على هذا الجهاز")
 
         val attributes = PrintAttributes.Builder()
