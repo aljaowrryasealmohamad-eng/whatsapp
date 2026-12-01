@@ -218,7 +218,7 @@ private fun PurchaseInvoiceDialog(
             context.contentResolver.openInputStream(uri)?.use { input ->
                 target.outputStream().use { output -> input.copyTo(output); output.fd.sync() }
             } ?: error("تعذر قراءة صورة الفاتورة")
-            check(target.length() in 1..8_000_000) { "حجم صورة الفاتورة غير مناسب" }
+            check(target.length() in 1..6_000_000) { "حجم صورة الفاتورة غير مناسب" }
             if (invoiceImagePath.isNotBlank()) File(context.filesDir, invoiceImagePath).delete()
             invoiceImagePath = "purchase_invoices/$fileName"
             error = null
