@@ -1,6 +1,8 @@
 package com.alaseelpro.amani.sync
 
 import android.content.Context
+import android.util.Base64
+import java.io.File
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -63,7 +65,29 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     val snapshot = JSONObject(packet.payloadJson)
                     val permission = snapshot.optBoolean("allowPurchases", false)
                     val latestSettings = dao.getSettings() ?: initial
-                    dao.updateSettings(latestSettings.copy(canAccessPurchases = permission))
+                    val logoBase64 = snapshot.optString("storeLogoBase64", "")
+                    val logoPath = if (logoBase64.isNotBlank()) {
+                        val logoFile = File(applicationContext.filesDir, "store_logo.png")
+                        val tempFile = File(applicationContext.filesDir, "store_logo.png.tmp")
+                        val bytes = Base64.decode(logoBase64, Base64.DEFAULT)
+                        require(bytes.isNotEmpty() && bytes.size <= 2_000_000) { "صورة شعار المؤسسة غير صالحة أو كبيرة جداً" }
+                        tempFile.outputStream().use { output -> output.write(bytes); output.fd.sync() }
+                        if (logoFile.exists()) check(logoFile.delete()) { "تعذر استبدال شعار المؤسسة القديم" }
+                        check(tempFile.renameTo(logoFile)) { "تعذر حفظ شعار المؤسسة" }
+                        logoFile.absolutePath
+                    } else {
+                        File(applicationContext.filesDir, "store_logo.png").delete()
+                        ""
+                    }
+                    dao.updateSettings(latestSettings.copy(
+                        canAccessPurchases = permission,
+                        storeName = snapshot.optString("storeName", latestSettings.storeName),
+                        storeAddress = snapshot.optString("storeAddress", latestSettings.storeAddress),
+                        storePhone = snapshot.optString("storePhone", latestSettings.storePhone),
+                        footerText = snapshot.optString("footerText", latestSettings.footerText),
+                        showQr = snapshot.optBoolean("showQr", latestSettings.showQr),
+                        storeLogoPath = logoPath
+                    ))
                     val products = gson.fromJson(snapshot.optJSONArray("products")?.toString() ?: "[]", Array<ProductEntity>::class.java)
                     val customers = gson.fromJson(snapshot.optJSONArray("customers")?.toString() ?: "[]", Array<CustomerEntity>::class.java)
                     products.forEach { dao.upsertProduct(it) }
