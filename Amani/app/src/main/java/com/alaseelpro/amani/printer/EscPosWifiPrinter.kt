@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -34,7 +35,33 @@ class EscPosWifiPrinter(private val context: Context) {
         }
     }
 
+    private fun findPhysicalWifiNetwork(): Network? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return null
+        return cm.allNetworks.firstOrNull { net ->
+            val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+    }
+
     private fun getLocalSubnetPrefix(): String? {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val wifiNet = findPhysicalWifiNetwork()
+        val wifiAddresses = wifiNet?.let { cm?.getLinkProperties(it)?.linkAddresses }.orEmpty()
+        for (link in wifiAddresses) {
+            val address = link.address as? Inet4Address ?: continue
+            if (address.isLoopbackAddress || address.isLinkLocalAddress) continue
+            val bytes = address.address
+            val prefix = link.prefixLength
+            if (prefix !in 16..30) continue
+            val mask = (0xffffffffL shl (32 - prefix)) and 0xffffffffL
+            val ip = bytes.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 255) }
+            val network = ip and mask
+            val networkBytes = byteArrayOf((network shr 24).toByte(), (network shr 16).toByte(), (network shr 8).toByte(), network.toByte())
+            val networkAddress = (InetAddress.getByAddress(networkBytes) as Inet4Address).hostAddress
+            if (networkAddress != null) return networkAddress.substringBeforeLast(".")
+        }
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
         var fallbackPrivate: String? = null
 
@@ -67,7 +94,9 @@ class EscPosWifiPrinter(private val context: Context) {
         val address = InetAddress.getByName(ipAddress.trim())
         require(address is Inet4Address && !address.isAnyLocalAddress && !address.isLoopbackAddress) { "عنوان IP غير صالح" }
         runCatching {
-            Socket().use { socket ->
+            val wifiNet = findPhysicalWifiNetwork()
+            val socket = wifiNet?.socketFactory?.createSocket() ?: Socket()
+            socket.use { socket ->
                 socket.connect(InetSocketAddress(address, port), 4000)
                 socket.soTimeout = 5000
                 EscPosRasterEncoder.writeBitmapInSlices(socket.getOutputStream(), bitmap, 24, 25L)
@@ -92,5 +121,9 @@ class EscPosWifiPrinter(private val context: Context) {
     }
 
     private fun isPortOpen(ip: Inet4Address, port: Int, timeout: Int): Boolean =
-        try { Socket().use { it.connect(InetSocketAddress(ip, port), timeout); true } } catch (_: Exception) { false }
+        try {
+            val wifiNet = findPhysicalWifiNetwork()
+            val socket = wifiNet?.socketFactory?.createSocket() ?: Socket()
+            socket.use { it.connect(InetSocketAddress(ip, port), timeout); true }
+        } catch (_: Exception) { false }
 }
