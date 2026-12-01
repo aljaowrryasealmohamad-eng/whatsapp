@@ -177,6 +177,7 @@ private fun PurchaseInvoiceDialog(
     var invoiceDate by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var invoiceImageWebp by remember { mutableStateOf<String?>(null) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     fun importInvoiceImage(uri: Uri) {
         runCatching {
             val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: error("تعذر قراءة صورة الفاتورة")
@@ -201,7 +202,6 @@ private fun PurchaseInvoiceDialog(
     var discount by remember { mutableStateOf("0") }
     var payment by remember { mutableStateOf("CASH") }
     var lines by remember { mutableStateOf(listOf<PurchaseItemEntity>()) }
-    var error by remember { mutableStateOf<String?>(null) }
     val subtotal = lines.sumOf { it.lineTotal }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -217,8 +217,9 @@ private fun PurchaseInvoiceDialog(
                     OutlinedButton(onClick = {
                         val folder = File(context.cacheDir, "invoices").apply { mkdirs() }
                         val file = File(folder, "purchase_" + System.currentTimeMillis() + ".jpg")
-                        cameraUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                        cameraLauncher.launch(cameraUri)
+                        val outputUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                        cameraUri = outputUri
+                        cameraLauncher.launch(outputUri)
                     }, modifier = Modifier.weight(1f)) { Text("التقاط بالكاميرا") }
                     OutlinedButton(onClick = { galleryLauncher.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("المعرض / الماسح") }
                 }
