@@ -1,6 +1,8 @@
 package com.alaseelpro.amani
 
 import android.app.Application
+import android.util.Base64
+import java.io.File
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alaseelpro.amani.data.local.CustomerEntity
@@ -227,7 +229,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun commitPurchase(
         supplierId: String, supplierInvoiceRef: String,
         lines: List<PurchaseItemEntity>, discount: Double, paymentMethod: String,
-        invoiceDate: Long, invoiceImageWebpBase64: String?,
+        invoiceDate: Long, invoiceImagePath: String,
         onResult: (Result<PurchaseEntity>) -> Unit
     ) {
         viewModelScope.launch {
@@ -253,10 +255,12 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     createdAt = now,
                     syncStatus = if (BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED",
                     invoiceDate = invoiceDate,
-                    invoiceImageWebpBase64 = invoiceImageWebpBase64
+                    invoiceImagePath = invoiceImagePath
                 )
                 val normalizedItems = lines.map { it.copy(itemUuid = java.util.UUID.randomUUID().toString(), purchaseUuid = purchaseId) }
-                dao.commitPurchaseAtomically(purchase, normalizedItems)
+                val imageFile = invoiceImagePath.takeIf { it.isNotBlank() }?.let { File(getApplication<Application>().filesDir, it) }
+                val imageBase64 = imageFile?.takeIf { it.isFile && it.length() in 1..8_000_000 }?.readBytes()?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                dao.commitPurchaseAtomically(purchase, normalizedItems, imageBase64)
                 purchase
             }
             if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
