@@ -227,6 +227,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     fun commitPurchase(
         supplierId: String, supplierInvoiceRef: String,
         lines: List<PurchaseItemEntity>, discount: Double, paymentMethod: String,
+        invoiceDate: Long, invoiceImageWebpBase64: String?,
         onResult: (Result<PurchaseEntity>) -> Unit
     ) {
         viewModelScope.launch {
@@ -250,7 +251,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                     discount = discount,
                     total = subtotal - discount,
                     createdAt = now,
-                    syncStatus = if (BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED"
+                    syncStatus = if (BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED",
+                    invoiceDate = invoiceDate,
+                    invoiceImageWebpBase64 = invoiceImageWebpBase64
                 )
                 val normalizedItems = lines.map { it.copy(itemUuid = java.util.UUID.randomUUID().toString(), purchaseUuid = purchaseId) }
                 dao.commitPurchaseAtomically(purchase, normalizedItems)
