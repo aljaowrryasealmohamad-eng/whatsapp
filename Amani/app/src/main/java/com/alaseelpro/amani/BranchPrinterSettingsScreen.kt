@@ -49,6 +49,7 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
     val pendingCount by viewModel.pendingSyncCount.collectAsState()
     val devices = remember { androidx.compose.runtime.mutableStateListOf<PairedThermalPrinter>() }
     val found = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var wifiScanResult by remember { mutableStateOf<com.alaseelpro.amani.printer.WifiScanResult?>(null) }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var printerType by remember(settings?.id) { mutableStateOf(settings?.printerType ?: "BLUETOOTH") }
@@ -160,11 +161,22 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                             }
                         }
                     } else if (printerType == "WIFI" || printerType == "WIFI_DIRECT") {
-                        OutlinedTextField(
-                            value = printerIp, onValueChange = { printerIp = it },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("عنوان IP للطابعة (اختياري لواي فاي دايركت)") },
-                            placeholder = { Text("192.168.1.100") }, singleLine = true
-                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = printerIp, onValueChange = { printerIp = it },
+                                modifier = Modifier.weight(1f), label = { Text("عنوان IP للطابعة") },
+                                placeholder = { Text("192.168.1.100") }, singleLine = true
+                            )
+                            OutlinedButton(enabled = !busy && printerIp.isNotBlank() && (printerPort.toIntOrNull() in 1..65535), onClick = {
+                                busy = true
+                                scope.launch {
+                                    viewModel.wifiPrinter.testPrinterConnection(printerIp, printerPort.toIntOrNull() ?: 9100)
+                                        .onSuccess { message = "نجح الاتصال بالطابعة $printerIp:$printerPort" }
+                                        .onFailure { message = "فشل اتصال الطابعة: ${it.localizedMessage ?: "تعذر الوصول"}" }
+                                    busy = false
+                                }
+                            }) { Text(if (busy) "..." else "اختبار الاتصال") }
+                        }
                         OutlinedTextField(
                             value = printerPort, onValueChange = { printerPort = it },
                             modifier = Modifier.fillMaxWidth(), label = { Text("منفذ TCP (عادة 9100)") }, singleLine = true
@@ -173,15 +185,24 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
-                                    runCatching { viewModel.wifiPrinter.discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
-                                        .onSuccess { list ->
-                                            found.clear()
-                                            found.addAll(list.map { it.ipAddress })
-                                            message = if (list.isEmpty()) "لم يتم العثور على طابعات تستجيب على المنفذ" else "تم العثور على ${list.size} جهاز"
-                                        }.onFailure { message = it.message ?: "تعذر البحث عن الطابعات" }
+                                    val result = viewModel.wifiPrinter.discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100)
+                                    wifiScanResult = result
+                                    found.clear()
+                                    found.addAll(result.printers.map { it.ipAddress })
+                                    message = result.errorMessage ?: if (result.printers.isEmpty()) "اكتمل الفحص دون العثور على طابعات" else "تم العثور على ${result.printers.size} طابعة"
                                     busy = false
                                 }
                             }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "جارٍ البحث..." else "البحث التلقائي في شبكة الواي فاي") }
+                            wifiScanResult?.let { scan ->
+                                Text(
+                                    scan.errorMessage ?: if (scan.printers.isEmpty()) {
+                                        "تم فحص شبكة الواي فاي ${scan.scannedSubnet} — لم يتم العثور على طابعات على المنفذ ${printerPort}"
+                                    } else {
+                                        "تم فحص شبكة الواي فاي ${scan.scannedSubnet} — تم العثور على ${scan.printers.size} طابعة"
+                                    },
+                                    color = if (scan.errorMessage != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                )
+                            }
                             found.forEach { ip ->
                                 OutlinedButton(onClick = { printerIp = ip }, modifier = Modifier.fillMaxWidth()) {
                                     RadioButton(selected = printerIp == ip, onClick = null)
