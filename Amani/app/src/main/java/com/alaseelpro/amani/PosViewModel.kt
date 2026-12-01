@@ -259,7 +259,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val normalizedItems = lines.map { it.copy(itemUuid = java.util.UUID.randomUUID().toString(), purchaseUuid = purchaseId) }
                 val imageFile = invoiceImagePath.takeIf { it.isNotBlank() }?.let { File(getApplication<Application>().filesDir, it) }
-                val imageBase64 = imageFile?.takeIf { it.isFile && it.length() in 1..8_000_000 }?.readBytes()?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                val imageBase64 = imageFile?.takeIf { it.isFile && it.length() in 1..6_000_000 }?.readBytes()?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
                 dao.commitPurchaseAtomically(purchase, normalizedItems, imageBase64)
                 purchase
             }
