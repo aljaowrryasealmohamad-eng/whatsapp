@@ -41,6 +41,7 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
     var selectedForPayment by remember { mutableStateOf<SupplierEntity?>(null) }
     var selectedForStatement by remember { mutableStateOf<SupplierEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var previewInvoiceImage by remember { mutableStateOf<String?>(null) }
     val owed = suppliers.sumOf { it.balanceOwed }
     val totalPurchases = purchases.sumOf { it.purchase.total }
 
@@ -93,7 +94,9 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
                                 " | " + paymentLabel(relation.purchase.paymentMethod))
                             Text("تاريخ الفاتورة: " + SimpleDateFormat("yyyy/MM/dd", Locale("ar")).format(Date(relation.purchase.invoiceDate)))
                             Text("الإجمالي: " + fmt(relation.purchase.total) + " ر.س")
-                            if (relation.purchase.invoiceImageWebpBase64 != null) Text("مرفق صورة الفاتورة (WebP)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            relation.purchase.invoiceImageWebpBase64?.let { encoded ->
+                                Text("عرض صورة الفاتورة (WebP)", modifier = Modifier.clickable { previewInvoiceImage = encoded }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
                             relation.items.forEach { line ->
                                 Text("• " + line.itemName + " × " + line.quantity + " — " + fmt(line.unitCost) + " ر.س",
                                     style = MaterialTheme.typography.bodySmall)
@@ -104,6 +107,14 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
             }
         }
         feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+    }
+
+    previewInvoiceImage?.let { encoded ->
+        val bytes = remember(encoded) { Base64.decode(encoded, Base64.DEFAULT) }
+        val bitmap = remember(encoded) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+        AlertDialog(onDismissRequest = { previewInvoiceImage = null }, title = { Text("صورة فاتورة المورد") },
+            text = { bitmap?.let { Image(it.asImageBitmap(), contentDescription = "صورة فاتورة المورد", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) } },
+            confirmButton = { TextButton(onClick = { previewInvoiceImage = null }) { Text("إغلاق") } })
     }
 
     if (addingSupplier) AddSupplierDialog(
