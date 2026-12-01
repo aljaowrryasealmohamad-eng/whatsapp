@@ -306,9 +306,9 @@ class DirectMainPointServer(
         if (dao.purchaseExists(purchaseId)) return
         val imageBase64 = data.optString("invoiceImageJpegBase64").takeIf { it.isNotBlank() && it != "null" }
         val invoiceImagePath = imageBase64?.let { encoded ->
-            require(encoded.length <= 10_700_000) { "Purchase invoice image is too large" }
+            require(encoded.length <= 8_100_000) { "Purchase invoice image is too large" }
             val bytes = Base64.decode(encoded, Base64.DEFAULT)
-            require(bytes.size in 1..8_000_000) { "Invalid purchase invoice image" }
+            require(bytes.size in 1..6_000_000) { "Invalid purchase invoice image" }
             val folder = File(appContext.filesDir, "purchase_invoices")
             check(folder.exists() || folder.mkdirs()) { "Cannot create purchase invoice folder" }
             val fileName = "pur_${java.util.UUID.randomUUID()}.jpg"
