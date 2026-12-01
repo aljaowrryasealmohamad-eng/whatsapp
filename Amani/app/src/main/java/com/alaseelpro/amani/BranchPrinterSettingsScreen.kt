@@ -173,7 +173,7 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
-                                    runCatching { EscPosWifiPrinter(context).discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
+                                    runCatching { viewModel.wifiPrinter.discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
                                         .onSuccess { list ->
                                             found.clear()
                                             found.addAll(list.map { it.ipAddress })
