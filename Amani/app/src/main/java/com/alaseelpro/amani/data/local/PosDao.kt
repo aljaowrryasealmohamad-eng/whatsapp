@@ -79,7 +79,7 @@ abstract class PosDao {
     abstract suspend fun setSupplierBalance(supplierId: String, balance: Double, updatedAt: Long): Int
 
     @Transaction
-    open suspend fun commitPurchaseAtomically(purchase: PurchaseEntity, items: List<PurchaseItemEntity>) {
+    open suspend fun commitPurchaseAtomically(purchase: PurchaseEntity, items: List<PurchaseItemEntity>, invoiceImageJpegBase64: String? = null) {
         require(items.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
         require(purchase.paymentMethod in setOf("CASH", "CARD", "CREDIT")) { "طريقة الدفع غير صحيحة" }
         require(purchase.subtotal.isFinite() && purchase.discount.isFinite() && purchase.total.isFinite() && purchase.subtotal >= 0.0 && purchase.discount >= 0.0 && purchase.discount <= purchase.subtotal && kotlin.math.abs(purchase.total - (purchase.subtotal - purchase.discount)) < 0.000001) { "إجمالي فاتورة المشتريات غير صحيح" }
@@ -103,7 +103,7 @@ abstract class PosDao {
                 items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId).put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal)) }
             }
             insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_PUSH", entityUuid = purchase.purchaseUuid,
-                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("invoiceDate", purchase.invoiceDate).put("invoiceImageWebpBase64", purchase.invoiceImageWebpBase64).put("supplier", org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
+                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("invoiceDate", purchase.invoiceDate).put("invoiceImagePath", purchase.invoiceImagePath).put("invoiceImageJpegBase64", invoiceImageJpegBase64).put("supplier", org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
         }
     }
 
