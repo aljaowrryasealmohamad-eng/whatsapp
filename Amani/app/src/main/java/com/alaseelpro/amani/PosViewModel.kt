@@ -15,6 +15,7 @@ import com.alaseelpro.amani.data.local.LocalSettingsEntity
 import com.alaseelpro.amani.data.local.PosDatabase
 import com.alaseelpro.amani.data.backup.DatabaseBackupManager
 import com.alaseelpro.amani.sync.EncryptedSyncWorker
+import com.alaseelpro.amani.printer.EscPosWifiPrinter
 import com.alaseelpro.amani.sync.channel.EncryptedChannelManager
 import com.alaseelpro.amani.sync.channel.HttpRelayTransport
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class PosViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = PosDatabase.getInstance(application).posDao()
+    val wifiPrinter = EscPosWifiPrinter(application.applicationContext)
     private val isSyncing = AtomicBoolean(false)
     private val syncRequested = AtomicBoolean(false)
 
