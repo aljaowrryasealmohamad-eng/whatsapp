@@ -35,7 +35,7 @@ import java.io.File
 import java.util.Date
 import java.util.UUID
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 
 @Composable
@@ -229,11 +229,11 @@ private fun PurchaseInvoiceDialog(
         uri?.let(::saveScannedImage)
     }
     val scannerOptions = remember {
-        GmsDocumentScanningOptions.Builder()
+        GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(1)
-            .setResultFormats(GmsDocumentScanningOptions.RESULT_FORMAT_JPEG)
-            .setScannerMode(GmsDocumentScanningOptions.SCANNER_MODE_FULL)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
     }
     val scanner = remember { GmsDocumentScanning.getClient(scannerOptions) }
