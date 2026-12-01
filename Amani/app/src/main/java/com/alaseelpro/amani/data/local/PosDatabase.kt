@@ -10,7 +10,7 @@ import java.util.UUID
 
 @Database(
     entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class, BranchEntity::class, SupplierEntity::class, PurchaseEntity::class, PurchaseItemEntity::class, SupplierLedgerEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -88,6 +88,14 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE purchases ADD COLUMN invoiceDate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE purchases ADD COLUMN invoiceImageWebpBase64 TEXT")
+                db.execSQL("UPDATE purchases SET invoiceDate = createdAt WHERE invoiceDate = 0")
+            }
+        }
+
         @Volatile private var INSTANCE: PosDatabase? = null
 
         fun closeAndResetInstance() {
@@ -99,7 +107,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
