@@ -1,5 +1,14 @@
 package com.alaseelpro.amani
 
+import android.app.DatePickerDialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,12 +18,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.local.*
 import com.alaseelpro.amani.util.SupplierStatementFilter
 import com.alaseelpro.amani.util.SupplierStatementPdfHelper
 import java.util.Locale
+import java.util.Calendar
+import java.text.SimpleDateFormat
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Date
 
 @Composable
 fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
@@ -76,7 +91,9 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
                             Text(relation.purchase.purchaseNumber + " — " + relation.purchase.supplierName, fontWeight = FontWeight.SemiBold)
                             Text("مرجع المورد: " + relation.purchase.supplierInvoiceRef.ifBlank { "—" } +
                                 " | " + paymentLabel(relation.purchase.paymentMethod))
+                            Text("تاريخ الفاتورة: " + SimpleDateFormat("yyyy/MM/dd", Locale("ar")).format(Date(relation.purchase.invoiceDate)))
                             Text("الإجمالي: " + fmt(relation.purchase.total) + " ر.س")
+                            if (relation.purchase.invoiceImageWebpBase64 != null) Text("مرفق صورة الفاتورة (WebP)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             relation.items.forEach { line ->
                                 Text("• " + line.itemName + " × " + line.quantity + " — " + fmt(line.unitCost) + " ر.س",
                                     style = MaterialTheme.typography.bodySmall)
@@ -99,8 +116,8 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
         }
     )
     selectedForPurchase?.let { supplier ->
-        PurchaseInvoiceDialog(supplier, products, onDismiss = { selectedForPurchase = null }, onSave = { ref, lines, discount, method ->
-            viewModel.commitPurchase(supplier.supplierId, ref, lines, discount, method) { result ->
+        PurchaseInvoiceDialog(supplier, products, onDismiss = { selectedForPurchase = null }, onSave = { ref, lines, discount, method, invoiceDate, imageWebp ->
+            viewModel.commitPurchase(supplier.supplierId, ref, lines, discount, method, invoiceDate, imageWebp) { result ->
                 feedback = result.fold({ "تم حفظ فاتورة المشتريات وتحديث المخزون" }, { it.localizedMessage ?: "تعذر حفظ فاتورة المشتريات" })
                 if (result.isSuccess) selectedForPurchase = null
             }
@@ -142,9 +159,29 @@ private fun PurchaseInvoiceDialog(
     supplier: SupplierEntity,
     products: List<ProductEntity>,
     onDismiss: () -> Unit,
-    onSave: (String, List<PurchaseItemEntity>, Double, String) -> Unit
+    onSave: (String, List<PurchaseItemEntity>, Double, String, Long, String?) -> Unit
 ) {
+    val context = LocalContext.current
     var reference by remember { mutableStateOf("") }
+    var invoiceDate by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var invoiceImageWebp by remember { mutableStateOf<String?>(null) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    fun importInvoiceImage(uri: Uri) {
+        runCatching {
+            val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: error("تعذر قراءة صورة الفاتورة")
+            val maxSide = 1600
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height))
+            val resized = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source
+            val output = ByteArrayOutputStream()
+            check(resized.compress(Bitmap.CompressFormat.WEBP, 82, output)) { "تعذر ضغط الصورة بصيغة WebP" }
+            check(output.size() <= 900 * 1024) { "حجم صورة الفاتورة كبير؛ اختر صورة أصغر" }
+            invoiceImageWebp = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            if (resized !== source) resized.recycle()
+            source.recycle()
+        }.onFailure { error = it.localizedMessage ?: "تعذر تجهيز صورة الفاتورة" }
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let(::importInvoiceImage) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success -> if (success) cameraUri?.let(::importInvoiceImage) }
     var itemName by remember { mutableStateOf("") }
     var productId by remember { mutableStateOf<String?>(null) }
     var productMenu by remember { mutableStateOf(false) }
@@ -161,6 +198,28 @@ private fun PurchaseInvoiceDialog(
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 540.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(reference, { reference = it }, label = { Text("مرجع فاتورة المورد") }, singleLine = true)
+                val selectedDate = Calendar.getInstance().apply { timeInMillis = invoiceDate }
+                OutlinedButton(onClick = {
+                    DatePickerDialog(context, { _, year, month, day -> invoiceDate = Calendar.getInstance().apply { set(year, month, day, 12, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }, selectedDate.get(Calendar.YEAR), selectedDate.get(Calendar.MONTH), selectedDate.get(Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.fillMaxWidth()) { Text("تاريخ الفاتورة: " + SimpleDateFormat("yyyy/MM/dd", Locale("ar")).format(Date(invoiceDate))) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val folder = File(context.cacheDir, "invoices").apply { mkdirs() }
+                        val file = File(folder, "purchase_" + System.currentTimeMillis() + ".jpg")
+                        cameraUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                        cameraLauncher.launch(cameraUri)
+                    }, modifier = Modifier.weight(1f)) { Text("التقاط بالكاميرا") }
+                    OutlinedButton(onClick = { galleryLauncher.launch("image/*") }, modifier = Modifier.weight(1f)) { Text("المعرض / الماسح") }
+                }
+                invoiceImageWebp?.let { encoded ->
+                    val bytes = remember(encoded) { Base64.decode(encoded, Base64.DEFAULT) }
+                    val preview = remember(encoded) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                    preview?.let { Image(it.asImageBitmap(), contentDescription = "معاينة صورة فاتورة المورد", modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp)) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("الصورة جاهزة بصيغة WebP", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { invoiceImageWebp = null }) { Text("حذف الصورة") }
+                    }
+                }
                 Box {
                     OutlinedTextField(itemName, { itemName = it; productId = null }, modifier = Modifier.fillMaxWidth(),
                         label = { Text("اسم الصنف أو اختر من المخزون") }, singleLine = true,
@@ -221,7 +280,7 @@ private fun PurchaseInvoiceDialog(
             Button(enabled = lines.isNotEmpty(), onClick = {
                 val d = discount.toDoubleOrNull()
                 if (d == null || !d.isFinite() || d < 0.0 || d > subtotal) error = "قيمة الخصم غير صحيحة"
-                else onSave(reference, lines, d, payment)
+                else onSave(reference, lines, d, payment, invoiceDate, invoiceImageWebp)
             }) { Text("حفظ الفاتورة") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
