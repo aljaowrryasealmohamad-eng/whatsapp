@@ -268,7 +268,9 @@ class DirectMainPointServer(
             total = data.getDouble("total"),
             qrPayload = null,
             createdAt = data.optLong("createdAt", packet.createdAt),
-            syncStatus = "SYNCED"
+            syncStatus = "SYNCED",
+            invoiceDate = data.optLong("invoiceDate", data.optLong("createdAt", packet.createdAt)),
+            invoiceImageWebpBase64 = data.optString("invoiceImageWebpBase64").takeIf { it.isNotBlank() && it != "null" }
         )
         val itemArray = data.optJSONArray("items") ?: JSONArray()
         val items = (0 until itemArray.length()).map { index ->
