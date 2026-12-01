@@ -44,7 +44,7 @@ class EscPosWifiPrinter(private val context: Context) {
                         val ip = runCatching {
                             InetAddress.getByName("$prefix.$suffix") as Inet4Address
                         }.getOrNull() ?: return@withPermit null
-                        if (isPortOpen(wifiNet, ip, port, 450)) {
+                        if (isPortOpen(ip.hostAddress ?: return@withPermit null, port, 450)) {
                             NetworkPrinterInfo(ip.hostAddress ?: return@withPermit null, port)
                         } else null
                     }
@@ -62,10 +62,7 @@ class EscPosWifiPrinter(private val context: Context) {
                 !address.isLinkLocalAddress && !address.hostAddress.orEmpty().startsWith("100.")) {
                 "عنوان IP للطابعة غير صالح"
             }
-            val wifiNet = findPhysicalWifiNetwork()
-                ?: error("الجوال غير متصل بشبكة Wi-Fi حالياً")
-            wifiNet.socketFactory.createSocket().use { socket ->
-                socket.connect(InetSocketAddress(address, port), 2000)
+            openConnectedSocket(address.hostAddress ?: ip.trim(), port, 2000).use { socket ->
                 socket.soTimeout = 2000
             }
         }
@@ -105,27 +102,47 @@ class EscPosWifiPrinter(private val context: Context) {
         require(address is Inet4Address && !address.isAnyLocalAddress && !address.isLoopbackAddress) {
             "عنوان IP غير صالح"
         }
-        val wifiNet = findPhysicalWifiNetwork()
-            ?: error("الجوال غير متصل بشبكة Wi-Fi حالياً")
         runCatching {
-            wifiNet.socketFactory.createSocket().use { socket ->
-                socket.connect(InetSocketAddress(address, port), 4000)
+            openConnectedSocket(address.hostAddress ?: ipAddress.trim(), port, 4000).use { socket ->
                 socket.soTimeout = 5000
                 EscPosRasterEncoder.writeBitmapInSlices(socket.getOutputStream(), bitmap, 24, 25L)
             }
         }
     }
 
-    private fun isPortOpen(
-        wifiNet: Network,
-        ip: Inet4Address,
-        port: Int,
-        timeoutMs: Int
-    ): Boolean = try {
-        wifiNet.socketFactory.createSocket().use { socket ->
-            socket.connect(InetSocketAddress(ip, port), timeoutMs)
-            true
+    /**
+     * Prefer Android's default route (the previously working path). Only retry
+     * on the physical Wi-Fi network when the default-route connection fails.
+     * If both paths fail, preserve the original exception for useful diagnostics.
+     */
+    private fun openConnectedSocket(ip: String, port: Int, timeoutMs: Int): Socket {
+        val originalFailure: Exception
+        val regularSocket = Socket()
+        try {
+            regularSocket.connect(InetSocketAddress(ip.trim(), port), timeoutMs)
+            return regularSocket
+        } catch (error: Exception) {
+            runCatching { regularSocket.close() }
+            originalFailure = error
         }
+
+        val wifiNet = findPhysicalWifiNetwork() ?: throw originalFailure
+        val wifiSocket = try {
+            wifiNet.socketFactory.createSocket()
+        } catch (_: Exception) {
+            throw originalFailure
+        }
+        try {
+            wifiSocket.connect(InetSocketAddress(ip.trim(), port), timeoutMs)
+            return wifiSocket
+        } catch (_: Exception) {
+            runCatching { wifiSocket.close() }
+            throw originalFailure
+        }
+    }
+
+    private fun isPortOpen(ip: String, port: Int, timeoutMs: Int): Boolean = try {
+        openConnectedSocket(ip, port, timeoutMs).use { true }
     } catch (_: Exception) {
         false
     }
