@@ -133,7 +133,9 @@ data class PurchaseEntity(
     val discount: Double = 0.0,
     val total: Double,
     val createdAt: Long = System.currentTimeMillis(),
-    val syncStatus: String = "SYNCED"
+    val syncStatus: String = "SYNCED",
+    @ColumnInfo(defaultValue = "0") val invoiceDate: Long = createdAt,
+    val invoiceImageWebpBase64: String? = null
 )
 
 @Entity(
