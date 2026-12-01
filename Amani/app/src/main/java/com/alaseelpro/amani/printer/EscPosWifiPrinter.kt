@@ -2,35 +2,71 @@ package com.alaseelpro.amani.printer
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkAddress
-import android.net.NetworkCapabilities
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.Socket
 
 data class NetworkPrinterInfo(val ipAddress: String, val port: Int = 9100)
 
+data class WifiScanResult(
+    val scannedSubnet: String?,
+    val printers: List<NetworkPrinterInfo>,
+    val errorMessage: String?
+)
+
 class EscPosWifiPrinter(private val context: Context) {
-    suspend fun discoverRouterPrinters(port: Int = 9100): List<NetworkPrinterInfo> = withContext(Dispatchers.IO) {
-        require(port in 1..65535) { "منفذ الشبكة غير صالح" }
-        val prefix = getLocalSubnetPrefix() ?: return@withContext emptyList()
-        val hosts = (1..254).map { suffix ->
-            runCatching { InetAddress.getByName("$prefix.$suffix") as Inet4Address }.getOrNull()
-        }.filterNotNull()
-        coroutineScope {
-            hosts.chunked(32).flatMap { group ->
-                group.map { ip -> async {
-                    if (isPortOpen(ip, port, 350)) NetworkPrinterInfo(ip.hostAddress ?: return@async null, port) else null
-                } }.awaitAll().filterNotNull()
+
+    suspend fun discoverRouterPrinters(port: Int = 9100): WifiScanResult = withContext(Dispatchers.IO) {
+        if (port !in 1..65535) {
+            return@withContext WifiScanResult(null, emptyList(), "منفذ الشبكة غير صالح")
+        }
+        val wifiNet = findPhysicalWifiNetwork()
+            ?: return@withContext WifiScanResult(null, emptyList(), "الجوال غير متصل بشبكة Wi-Fi حالياً")
+        val prefix = getLocalSubnetPrefix(wifiNet)
+            ?: return@withContext WifiScanResult(null, emptyList(), "تعذر قراءة عنوان شبكة Wi-Fi الفيزيائية")
+        val subnet = "$prefix.x"
+        val semaphore = Semaphore(32)
+        val printers = coroutineScope {
+            (1..254).map { suffix ->
+                async {
+                    semaphore.withPermit {
+                        val ip = runCatching {
+                            InetAddress.getByName("$prefix.$suffix") as Inet4Address
+                        }.getOrNull() ?: return@withPermit null
+                        if (isPortOpen(wifiNet, ip, port, 450)) {
+                            NetworkPrinterInfo(ip.hostAddress ?: return@withPermit null, port)
+                        } else null
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+        WifiScanResult(subnet, printers, null)
+    }
+
+    suspend fun testPrinterConnection(ip: String, port: Int): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(port in 1..65535) { "منفذ الشبكة غير صالح" }
+            val address = InetAddress.getByName(ip.trim())
+            require(address is Inet4Address && !address.isAnyLocalAddress && !address.isLoopbackAddress &&
+                !address.isLinkLocalAddress && !address.hostAddress.orEmpty().startsWith("100.")) {
+                "عنوان IP للطابعة غير صالح"
+            }
+            val wifiNet = findPhysicalWifiNetwork()
+                ?: error("الجوال غير متصل بشبكة Wi-Fi حالياً")
+            wifiNet.socketFactory.createSocket().use { socket ->
+                socket.connect(InetSocketAddress(address, port), 2000)
+                socket.soTimeout = 2000
             }
         }
     }
@@ -45,58 +81,34 @@ class EscPosWifiPrinter(private val context: Context) {
         }
     }
 
-    private fun getLocalSubnetPrefix(): String? {
+    private fun getLocalSubnetPrefix(wifiNet: Network): String? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val wifiNet = findPhysicalWifiNetwork()
-        val wifiAddresses = wifiNet?.let { cm?.getLinkProperties(it)?.linkAddresses }.orEmpty()
-        for (link in wifiAddresses) {
+            ?: return null
+        val links = cm.getLinkProperties(wifiNet)?.linkAddresses ?: return null
+        for (link in links) {
             val address = link.address as? Inet4Address ?: continue
             if (address.isLoopbackAddress || address.isLinkLocalAddress) continue
-            val bytes = address.address
-            val prefix = link.prefixLength
-            if (prefix !in 16..30) continue
-            val mask = (0xffffffffL shl (32 - prefix)) and 0xffffffffL
-            val ip = bytes.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 255) }
-            val network = ip and mask
-            val networkBytes = byteArrayOf((network shr 24).toByte(), (network shr 16).toByte(), (network shr 8).toByte(), network.toByte())
-            val networkAddress = (InetAddress.getByAddress(networkBytes) as Inet4Address).hostAddress
-            if (networkAddress != null) return networkAddress.substringBeforeLast(".")
+            val ip = address.hostAddress ?: continue
+            if (ip.startsWith("100.")) continue
+            val octets = ip.split(".")
+            if (octets.size != 4) continue
+            val prefixLength = link.prefixLength
+            if (prefixLength !in 16..30) continue
+            return octets.take(3).joinToString(".")
         }
-        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-        var fallbackPrivate: String? = null
-
-        for (intf in interfaces) {
-            if (!intf.isUp || intf.isLoopback) continue
-            val name = intf.name.lowercase()
-            if (name.startsWith("tun") || name.startsWith("tap") || name.contains("rmnet") ||
-                name.contains("ccmni") || name.contains("dummy") || name.contains("clat")) {
-                continue
-            }
-
-            for (addr in intf.inetAddresses) {
-                if (addr.isLoopbackAddress || addr !is Inet4Address) continue
-                val ip = addr.hostAddress ?: continue
-                if (ip.startsWith("100.") || ip.startsWith("192.0.0.") || ip.startsWith("169.254.")) continue
-
-                val parts = ip.split(".")
-                if (parts.size == 4) {
-                    val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
-                    if (name.startsWith("wlan") || name.startsWith("ap")) return prefix
-                    if (ip.startsWith("192.168.") || ip.startsWith("10.")) fallbackPrivate = prefix
-                }
-            }
-        }
-        return fallbackPrivate
+        return null
     }
 
     suspend fun printBitmap(ipAddress: String, port: Int, bitmap: Bitmap) = withContext(Dispatchers.IO) {
         require(port in 1..65535) { "منفذ الشبكة غير صالح" }
         val address = InetAddress.getByName(ipAddress.trim())
-        require(address is Inet4Address && !address.isAnyLocalAddress && !address.isLoopbackAddress) { "عنوان IP غير صالح" }
+        require(address is Inet4Address && !address.isAnyLocalAddress && !address.isLoopbackAddress) {
+            "عنوان IP غير صالح"
+        }
+        val wifiNet = findPhysicalWifiNetwork()
+            ?: error("الجوال غير متصل بشبكة Wi-Fi حالياً")
         runCatching {
-            val wifiNet = findPhysicalWifiNetwork()
-            val socket = wifiNet?.socketFactory?.createSocket() ?: Socket()
-            socket.use { socket ->
+            wifiNet.socketFactory.createSocket().use { socket ->
                 socket.connect(InetSocketAddress(address, port), 4000)
                 socket.soTimeout = 5000
                 EscPosRasterEncoder.writeBitmapInSlices(socket.getOutputStream(), bitmap, 24, 25L)
@@ -104,26 +116,17 @@ class EscPosWifiPrinter(private val context: Context) {
         }
     }
 
-    private fun subnetHosts(link: LinkAddress): List<Inet4Address> {
-        val own = link.address as? Inet4Address ?: return emptyList()
-        val prefix = link.prefixLength
-        if (prefix !in 16..30) return emptyList()
-        val ip = own.address.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 255) }
-        val mask = (0xffffffffL shl (32 - prefix)) and 0xffffffffL
-        val net = ip and mask
-        val broadcast = net or (mask xor 0xffffffffL)
-        val count = broadcast - net - 1
-        if (count !in 1..1022) return emptyList()
-        return (net + 1 until broadcast).mapNotNull { value ->
-            val bytes = byteArrayOf((value shr 24).toByte(), (value shr 16).toByte(), (value shr 8).toByte(), value.toByte())
-            (InetAddress.getByAddress(bytes) as? Inet4Address)?.takeIf { it != own }
+    private fun isPortOpen(
+        wifiNet: Network,
+        ip: Inet4Address,
+        port: Int,
+        timeoutMs: Int
+    ): Boolean = try {
+        wifiNet.socketFactory.createSocket().use { socket ->
+            socket.connect(InetSocketAddress(ip, port), timeoutMs)
+            true
         }
+    } catch (_: Exception) {
+        false
     }
-
-    private fun isPortOpen(ip: Inet4Address, port: Int, timeout: Int): Boolean =
-        try {
-            val wifiNet = findPhysicalWifiNetwork()
-            val socket = wifiNet?.socketFactory?.createSocket() ?: Socket()
-            socket.use { it.connect(InetSocketAddress(ip, port), timeout); true }
-        } catch (_: Exception) { false }
 }
