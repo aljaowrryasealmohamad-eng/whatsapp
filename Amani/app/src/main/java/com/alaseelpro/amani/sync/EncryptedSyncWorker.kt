@@ -67,8 +67,8 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     val latestSettings = dao.getSettings() ?: initial
                     val logoBase64 = snapshot.optString("storeLogoBase64", "")
                     val logoPath = if (logoBase64.isNotBlank()) {
-                        val logoFile = File(applicationContext.filesDir, "store_logo.png")
-                        val tempFile = File(applicationContext.filesDir, "store_logo.png.tmp")
+                        val logoFile = File(context.applicationContext.filesDir, "store_logo.png")
+                        val tempFile = File(context.applicationContext.filesDir, "store_logo.png.tmp")
                         val bytes = Base64.decode(logoBase64, Base64.DEFAULT)
                         require(bytes.isNotEmpty() && bytes.size <= 2_000_000) { "صورة شعار المؤسسة غير صالحة أو كبيرة جداً" }
                         tempFile.outputStream().use { output -> output.write(bytes); output.fd.sync() }
@@ -76,7 +76,7 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                         check(tempFile.renameTo(logoFile)) { "تعذر حفظ شعار المؤسسة" }
                         logoFile.absolutePath
                     } else {
-                        File(applicationContext.filesDir, "store_logo.png").delete()
+                        File(context.applicationContext.filesDir, "store_logo.png").delete()
                         ""
                     }
                     dao.updateSettings(latestSettings.copy(
