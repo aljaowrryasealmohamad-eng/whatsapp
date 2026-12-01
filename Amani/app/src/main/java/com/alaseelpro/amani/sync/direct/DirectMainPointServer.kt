@@ -1,6 +1,9 @@
 package com.alaseelpro.amani.sync.direct
 
 import android.util.Log
+import android.util.Base64
+import java.io.File
+import java.io.FileOutputStream
 import com.alaseelpro.amani.BuildConfig
 import com.alaseelpro.amani.data.backup.DatabaseBackupManager
 import com.alaseelpro.amani.data.local.CustomerEntity
@@ -301,6 +304,18 @@ class DirectMainPointServer(
         }
         val purchaseId = data.getString("purchaseUuid")
         if (dao.purchaseExists(purchaseId)) return
+        val imageBase64 = data.optString("invoiceImageJpegBase64").takeIf { it.isNotBlank() && it != "null" }
+        val invoiceImagePath = imageBase64?.let { encoded ->
+            require(encoded.length <= 10_700_000) { "Purchase invoice image is too large" }
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            require(bytes.size in 1..8_000_000) { "Invalid purchase invoice image" }
+            val folder = File(appContext.filesDir, "purchase_invoices")
+            check(folder.exists() || folder.mkdirs()) { "Cannot create purchase invoice folder" }
+            val fileName = "pur_${java.util.UUID.randomUUID()}.jpg"
+            val target = File(folder, fileName)
+            FileOutputStream(target).use { output -> output.write(bytes); output.fd.sync() }
+            "purchase_invoices/$fileName"
+        }.orEmpty()
         val purchase = PurchaseEntity(
             purchaseUuid = purchaseId,
             purchaseNumber = data.getString("purchaseNumber"),
@@ -315,7 +330,8 @@ class DirectMainPointServer(
             createdAt = data.optLong("createdAt", packet.createdAt),
             syncStatus = "SYNCED",
             invoiceDate = data.optLong("invoiceDate", data.optLong("createdAt", packet.createdAt)),
-            invoiceImageWebpBase64 = data.optString("invoiceImageWebpBase64").takeIf { it.isNotBlank() && it != "null" }
+            invoiceImageWebpBase64 = null,
+            invoiceImagePath = invoiceImagePath
         )
         val array = data.optJSONArray("items") ?: JSONArray()
         val items = (0 until array.length()).map { index ->
