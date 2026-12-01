@@ -239,7 +239,7 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
-                                    runCatching { EscPosWifiPrinter(context).discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
+                                    runCatching { viewModel.wifiPrinter.discoverRouterPrinters(printerPort.toIntOrNull() ?: 9100) }
                                         .onSuccess { list ->
                                             found.clear(); found.addAll(list.map { it.ipAddress })
                                             message = if (list.isEmpty()) "لم يتم العثور على طابعات تستجيب على المنفذ" else "تم العثور على " + list.size + " جهاز"
@@ -286,7 +286,7 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                 busy = true
                 scope.launch {
                     runCatching {
-                        if (printerType == "WIFI" || printerType == "WIFI_DIRECT") { check(printerIp.isNotBlank()) { "أدخل IP الطابعة للطباعة الحرارية المباشرة" }; EscPosWifiPrinter(context).printBitmap(printerIp, printerPort.toIntOrNull() ?: 9100, sample).getOrThrow() }
+                        if (printerType == "WIFI" || printerType == "WIFI_DIRECT") { check(printerIp.isNotBlank()) { "أدخل IP الطابعة للطباعة الحرارية المباشرة" }; viewModel.wifiPrinter.printBitmap(printerIp, printerPort.toIntOrNull() ?: 9100, sample).getOrThrow() }
                         else {
                             check(mac.isNotBlank()) { "اختر طابعة البلوتوث أولاً" }
                             check(EscPosBluetoothPrinter.hasRuntimePermissions(context)) { "امنح صلاحيات البلوتوث أولاً" }
