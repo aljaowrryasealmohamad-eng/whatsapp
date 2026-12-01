@@ -119,7 +119,7 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("إعدادات الطابعة", style = MaterialTheme.typography.titleMedium)
+                    Text("إعدادات الطابعة (واي فاي / راوتر 9100)", style = MaterialTheme.typography.titleMedium)
                     Text("نوع الاتصال")
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
