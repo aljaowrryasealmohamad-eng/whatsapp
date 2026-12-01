@@ -1,6 +1,8 @@
 package com.alaseelpro.amani.sync.direct
 
 import android.util.Log
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Base64
 import java.io.File
 import java.io.FileOutputStream
@@ -137,6 +139,27 @@ class DirectMainPointServer(
         return String(body, Charsets.UTF_8)
     }
 
+    private fun encodeStoreLogo(path: String): String {
+        if (path.isBlank()) return ""
+        val file = File(path)
+        if (!file.isFile || file.length() <= 0L) return ""
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ""
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 512) sample *= 2
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return ""
+        return try {
+            ByteArrayOutputStream().use { output ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private suspend fun processRequest(request: JSONObject): JSONObject {
         val settings = dao.getSettings() ?: throw SecurityException("Local settings are unavailable")
         if (!settings.isMainPoint || settings.pointCode != "P01") throw SecurityException("This device is not the P01 main point")
@@ -172,6 +195,12 @@ class DirectMainPointServer(
                         "products" to dao.getAllProductsOnce(),
                         "customers" to dao.getAllCustomersOnce(),
                         "allowPurchases" to branch.allowPurchases,
+                        "storeName" to settings.storeName,
+                        "storeAddress" to settings.storeAddress,
+                        "storePhone" to settings.storePhone,
+                        "footerText" to settings.footerText,
+                        "showQr" to settings.showQr,
+                        "storeLogoBase64" to encodeStoreLogo(settings.storeLogoPath),
                         "suppliers" to if (branch.allowPurchases) dao.getAllSuppliersOnce() else emptyList<SupplierEntity>()
                     ))
                 )
