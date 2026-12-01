@@ -167,7 +167,7 @@ fun BranchPrinterSettingsScreen(viewModel: PosViewModel) {
                                 modifier = Modifier.weight(1f), label = { Text("عنوان IP للطابعة") },
                                 placeholder = { Text("192.168.1.100") }, singleLine = true
                             )
-                            OutlinedButton(enabled = !busy && printerIp.isNotBlank() && (printerPort.toIntOrNull() in 1..65535), onClick = {
+                            OutlinedButton(enabled = !busy && printerIp.isNotBlank() && (printerPort.toIntOrNull()?.let { it in 1..65535 } == true), onClick = {
                                 busy = true
                                 scope.launch {
                                     viewModel.wifiPrinter.testPrinterConnection(printerIp, printerPort.toIntOrNull() ?: 9100)
