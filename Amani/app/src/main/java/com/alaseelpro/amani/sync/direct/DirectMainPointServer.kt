@@ -347,7 +347,7 @@ class DirectMainPointServer(
             val target = File(folder, fileName)
             FileOutputStream(target).use { output -> output.write(bytes); output.fd.sync() }
             "purchase_invoices/$fileName"
-        } ?: if (isUpdate) existingPurchase!!.invoiceImagePath else data.optString("invoiceImagePath").takeIf { it.isNotBlank() }.orEmpty()
+        } ?: if (isUpdate && data.optString("invoiceImagePath").isNotBlank()) existingPurchase!!.invoiceImagePath else ""
         val purchase = PurchaseEntity(
             purchaseUuid = purchaseId,
             purchaseNumber = data.getString("purchaseNumber"),
@@ -378,8 +378,12 @@ class DirectMainPointServer(
                 lineTotal = item.getDouble("lineTotal")
             )
         }
-        if (isUpdate) dao.updatePurchaseAtomically(purchase, items, enforceBranchPermission = false)
-        else dao.saveRemotePurchaseAtomically(purchase, items)
+        if (isUpdate) {
+            dao.updatePurchaseAtomically(purchase, items, enforceBranchPermission = false)
+            if (existingPurchase!!.invoiceImagePath.isNotBlank() && existingPurchase.invoiceImagePath != invoiceImagePath) {
+                File(appContext.filesDir, existingPurchase.invoiceImagePath).delete()
+            }
+        } else dao.saveRemotePurchaseAtomically(purchase, items)
     }
 
     private suspend fun acceptSupplierPayment(packet: SyncPacket) {
