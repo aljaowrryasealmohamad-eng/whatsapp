@@ -106,6 +106,7 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                         "CUSTOMER_RECEIPT" -> SyncMessageType.PAYMENT_PUSH
                         "CUSTOMER" -> SyncMessageType.CUSTOMER_PUSH
                         "PURCHASE_PUSH" -> if (currentSettings.canAccessPurchases) SyncMessageType.PURCHASE_PUSH else null
+                        "PURCHASE_UPDATE_PUSH" -> if (currentSettings.canAccessPurchases) SyncMessageType.PURCHASE_UPDATE_PUSH else null
                         "SUPPLIER_PAYMENT_PUSH" -> if (currentSettings.canAccessPurchases) SyncMessageType.SUPPLIER_PAYMENT_PUSH else null
                         else -> null
                     } ?: return@mapNotNull null
@@ -119,7 +120,7 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     dao.markOutboxSynced(batch.map { it.first.outboxId })
                     val invoiceIds = batch.filter { it.first.entityType == "INVOICE" }.map { it.first.entityUuid }
                     if (invoiceIds.isNotEmpty()) dao.markInvoicesSynced(invoiceIds)
-                    val purchaseIds = batch.filter { it.first.entityType == "PURCHASE_PUSH" }.map { it.first.entityUuid }
+                    val purchaseIds = batch.filter { it.first.entityType == "PURCHASE_PUSH" || it.first.entityType == "PURCHASE_UPDATE_PUSH" }.map { it.first.entityUuid }
                     if (purchaseIds.isNotEmpty()) dao.markPurchasesSynced(purchaseIds)
                 }
 
