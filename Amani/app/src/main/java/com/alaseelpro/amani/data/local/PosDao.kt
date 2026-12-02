@@ -78,6 +78,19 @@ abstract class PosDao {
     @Query("UPDATE suppliers SET balanceOwed = :balance, updatedAt = :updatedAt WHERE supplierId = :supplierId")
     abstract suspend fun setSupplierBalance(supplierId: String, balance: Double, updatedAt: Long): Int
 
+    @Query("SELECT * FROM purchases WHERE purchaseUuid = :purchaseUuid LIMIT 1")
+    abstract suspend fun getPurchase(purchaseUuid: String): PurchaseEntity?
+    @Query("SELECT * FROM purchase_items WHERE purchaseUuid = :purchaseUuid")
+    abstract suspend fun getPurchaseItems(purchaseUuid: String): List<PurchaseItemEntity>
+    @Query("DELETE FROM purchase_items WHERE purchaseUuid = :purchaseUuid")
+    abstract suspend fun deletePurchaseItems(purchaseUuid: String): Int
+    @Update abstract suspend fun updatePurchaseEntity(purchase: PurchaseEntity): Int
+    @Query("SELECT * FROM supplier_ledger WHERE supplierId = :supplierId ORDER BY createdAt ASC, ledgerId ASC")
+    abstract suspend fun getSupplierLedgerOnce(supplierId: String): List<SupplierLedgerEntity>
+    @Update abstract suspend fun updateSupplierLedgerEntry(entry: SupplierLedgerEntity): Int
+    @Query("DELETE FROM supplier_ledger WHERE ledgerId = :ledgerId")
+    abstract suspend fun deleteSupplierLedgerEntry(ledgerId: String): Int
+
     @Transaction
     open suspend fun commitPurchaseAtomically(purchase: PurchaseEntity, items: List<PurchaseItemEntity>, invoiceImageJpegBase64: String? = null) {
         require(items.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
@@ -104,6 +117,83 @@ abstract class PosDao {
             }
             insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_PUSH", entityUuid = purchase.purchaseUuid,
                 payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("invoiceDate", purchase.invoiceDate).put("invoiceImagePath", purchase.invoiceImagePath).put("invoiceImageJpegBase64", invoiceImageJpegBase64).put("supplier", org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
+        }
+    }
+
+
+    @Transaction
+    open suspend fun updatePurchaseAtomically(
+        purchase: PurchaseEntity,
+        items: List<PurchaseItemEntity>,
+        invoiceImageJpegBase64: String? = null,
+        enforceBranchPermission: Boolean = true
+    ) {
+        require(items.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
+        require(purchase.paymentMethod in setOf("CASH", "CARD", "CREDIT")) { "طريقة الدفع غير صحيحة" }
+        require(purchase.subtotal.isFinite() && purchase.discount.isFinite() && purchase.total.isFinite() &&
+            purchase.subtotal >= 0.0 && purchase.discount >= 0.0 && purchase.discount <= purchase.subtotal &&
+            kotlin.math.abs(purchase.total - (purchase.subtotal - purchase.discount)) < 0.000001) { "إجمالي فاتورة المشتريات غير صحيح" }
+        require(items.all { it.purchaseUuid == purchase.purchaseUuid && it.quantity > 0 && it.unitCost.isFinite() &&
+            it.unitCost >= 0.0 && it.lineTotal.isFinite() &&
+            kotlin.math.abs(it.lineTotal - it.quantity * it.unitCost) < 0.000001 }) { "تفاصيل فاتورة المشتريات غير صحيحة" }
+        val settings = getSettings() ?: error("إعدادات نقطة البيع غير موجودة")
+        if (enforceBranchPermission && com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP)
+            check(!settings.isMainPoint && settings.canAccessPurchases) { "صلاحية المشتريات والموردين غير ممنوحة لهذا الفرع" }
+        val old = getPurchase(purchase.purchaseUuid) ?: error("فاتورة المشتريات غير موجودة")
+        check(old.pointCode == purchase.pointCode && old.supplierId == purchase.supplierId) { "لا يمكن تغيير نقطة البيع أو المورد عند تعديل الفاتورة" }
+        val supplier = getSupplier(old.supplierId) ?: error("المورد المحدد غير موجود")
+        val oldItems = getPurchaseItems(old.purchaseUuid)
+        oldItems.filter { it.productId != null }.groupBy { it.productId!! }.forEach { (id, rows) ->
+            val qty = rows.sumOf { it.quantity }
+            check(adjustProductStock(id, -qty) == 1) { "تعذر عكس كمية الصنف القديم: ${rows.first().itemName}" }
+        }
+        items.filter { it.productId != null }.groupBy { it.productId!! }.forEach { (id, rows) ->
+            val qty = rows.sumOf { it.quantity }
+            val cost = rows.last().unitCost
+            check(addPurchasedStock(id, qty, cost, purchase.createdAt) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${rows.first().itemName}" }
+        }
+        val ledgerId = "purchase-" + old.purchaseUuid
+        val allLedger = getSupplierLedgerOnce(old.supplierId)
+        val netLedger = allLedger.sumOf { it.creditForSupplier - it.paidToSupplier }
+        val openingBalance = supplier.balanceOwed - netLedger
+        if (old.paymentMethod == "CREDIT" || purchase.paymentMethod == "CREDIT") {
+            val existingEntry = allLedger.firstOrNull { it.ledgerId == ledgerId }
+            if (purchase.paymentMethod == "CREDIT") {
+                val entry = SupplierLedgerEntity(
+                    ledgerId = ledgerId, supplierId = old.supplierId, createdAt = old.createdAt,
+                    description = "فاتورة مشتريات آجلة ${old.purchaseNumber}",
+                    creditForSupplier = purchase.total, balanceAfter = 0.0
+                )
+                if (existingEntry == null) insertSupplierLedger(entry) else updateSupplierLedgerEntry(existingEntry.copy(
+                    description = entry.description, creditForSupplier = purchase.total, paidToSupplier = 0.0
+                ))
+            } else if (existingEntry != null) {
+                deleteSupplierLedgerEntry(ledgerId)
+            }
+        }
+        var running = openingBalance
+        getSupplierLedgerOnce(old.supplierId).forEach { entry ->
+            running += entry.creditForSupplier - entry.paidToSupplier
+            check(updateSupplierLedgerEntry(entry.copy(balanceAfter = running)) == 1) { "تعذر إعادة احتساب كشف حساب المورد" }
+        }
+        check(setSupplierBalance(old.supplierId, running, System.currentTimeMillis()) == 1) { "تعذر تحديث رصيد المورد" }
+        check(updatePurchaseEntity(purchase.copy(syncStatus = if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED")) == 1) { "تعذر تحديث بيانات الفاتورة" }
+        deletePurchaseItems(old.purchaseUuid)
+        insertPurchaseItems(items)
+        if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
+            val payloadItems = org.json.JSONArray().apply {
+                items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId)
+                    .put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal)) }
+            }
+            val supplierJson = org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)
+            insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_UPDATE_PUSH", entityUuid = purchase.purchaseUuid,
+                payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber)
+                    .put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef)
+                    .put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName)
+                    .put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount)
+                    .put("total", purchase.total).put("createdAt", purchase.createdAt).put("invoiceDate", purchase.invoiceDate)
+                    .put("invoiceImagePath", purchase.invoiceImagePath).put("invoiceImageJpegBase64", invoiceImageJpegBase64)
+                    .put("supplier", supplierJson).put("items", payloadItems).toString(), createdAt = System.currentTimeMillis()))
         }
     }
 
