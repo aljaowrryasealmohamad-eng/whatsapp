@@ -13,6 +13,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,6 +53,7 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
     val products by viewModel.inventoryProducts.collectAsState()
     var addingSupplier by remember { mutableStateOf(false) }
     var selectedForPurchase by remember { mutableStateOf<SupplierEntity?>(null) }
+    var selectedForEdit by remember { mutableStateOf<PurchaseWithItems?>(null) }
     var selectedForPayment by remember { mutableStateOf<SupplierEntity?>(null) }
     var selectedForStatement by remember { mutableStateOf<SupplierEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -97,14 +106,22 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
                 items(purchases, key = { it.purchase.purchaseUuid }) { relation ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(relation.purchase.purchaseNumber + " — " + relation.purchase.supplierName, fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(relation.purchase.purchaseNumber + " — " + relation.purchase.supplierName,
+                                    modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                IconButton(onClick = { selectedForEdit = relation }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "تعديل فاتورة المشتريات")
+                                }
+                                if (relation.purchase.invoiceImagePath.isNotBlank()) {
+                                    IconButton(onClick = { previewInvoiceImagePath = relation.purchase.invoiceImagePath }) {
+                                        Icon(Icons.Default.Image, contentDescription = "عرض المرفق")
+                                    }
+                                }
+                            }
                             Text("مرجع المورد: " + relation.purchase.supplierInvoiceRef.ifBlank { "—" } +
                                 " | " + paymentLabel(relation.purchase.paymentMethod))
                             Text("تاريخ الفاتورة: " + SimpleDateFormat("yyyy/MM/dd", Locale("ar")).format(Date(relation.purchase.invoiceDate)))
                             Text("الإجمالي: " + fmt(relation.purchase.total) + " ر.س")
-                            relation.purchase.invoiceImagePath.takeIf { it.isNotBlank() }?.let { imagePath ->
-                                TextButton(onClick = { previewInvoiceImagePath = imagePath }) { Text("عرض صورة الفاتورة") }
-                            }
                             relation.items.forEach { line ->
                                 Text("• " + line.itemName + " × " + line.quantity + " — " + fmt(line.unitCost) + " ر.س",
                                     style = MaterialTheme.typography.bodySmall)
@@ -148,12 +165,25 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
         }
     )
     selectedForPurchase?.let { supplier ->
-        PurchaseInvoiceDialog(supplier, products, onDismiss = { selectedForPurchase = null }, onSave = { ref, lines, discount, method, invoiceDate, imageWebp ->
-            viewModel.commitPurchase(supplier.supplierId, ref, lines, discount, method, invoiceDate, imageWebp) { result ->
+        PurchaseInvoiceDialog(supplier, products, onDismiss = { selectedForPurchase = null }, onSave = { ref, lines, discount, method, invoiceDate, imagePath ->
+            viewModel.commitPurchase(supplier.supplierId, ref, lines, discount, method, invoiceDate, imagePath) { result ->
                 feedback = result.fold({ "تم حفظ فاتورة المشتريات وتحديث المخزون" }, { it.localizedMessage ?: "تعذر حفظ فاتورة المشتريات" })
                 if (result.isSuccess) selectedForPurchase = null
             }
         })
+    }
+    selectedForEdit?.let { relation ->
+        val supplier = suppliers.firstOrNull { it.supplierId == relation.purchase.supplierId }
+        if (supplier != null) PurchaseInvoiceDialog(
+            supplier = supplier, products = products, initialPurchase = relation,
+            onDismiss = { selectedForEdit = null },
+            onSave = { ref, lines, discount, method, invoiceDate, imagePath ->
+                viewModel.updatePurchase(relation.purchase, lines, discount, method, ref, invoiceDate, imagePath) { result ->
+                    feedback = result.fold({ "تم تعديل فاتورة المشتريات وتحديث المخزون ورصيد المورد" }, { it.localizedMessage ?: "تعذر تعديل فاتورة المشتريات" })
+                    if (result.isSuccess) selectedForEdit = null
+                }
+            }
+        )
     }
     selectedForPayment?.let { supplier ->
         SupplierPaymentDialog(supplier, onDismiss = { selectedForPayment = null }, onSave = { amount, method, note ->
@@ -190,23 +220,24 @@ private fun AddSupplierDialog(onDismiss: () -> Unit, onSave: (String, String, St
 private fun PurchaseInvoiceDialog(
     supplier: SupplierEntity,
     products: List<ProductEntity>,
+    initialPurchase: PurchaseWithItems? = null,
     onDismiss: () -> Unit,
     onSave: (String, List<PurchaseItemEntity>, Double, String, Long, String) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
-    var reference by remember { mutableStateOf("") }
-    var invoiceDate by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var invoiceImagePath by remember { mutableStateOf("") }
+    var reference by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.supplierInvoiceRef.orEmpty()) }
+    var invoiceDate by remember(initialPurchase?.purchase?.purchaseUuid) { mutableLongStateOf(initialPurchase?.purchase?.invoiceDate ?: System.currentTimeMillis()) }
+    var invoiceImagePath by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.invoiceImagePath.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var itemName by remember { mutableStateOf("") }
     var productId by remember { mutableStateOf<String?>(null) }
     var productMenu by remember { mutableStateOf(false) }
     var quantity by remember { mutableStateOf("1") }
     var unitCost by remember { mutableStateOf("") }
-    var discount by remember { mutableStateOf("0") }
-    var payment by remember { mutableStateOf("CASH") }
-    var lines by remember { mutableStateOf(listOf<PurchaseItemEntity>()) }
+    var discount by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.discount?.toString() ?: "0") }
+    var payment by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.paymentMethod ?: "CASH") }
+    var lines by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.items ?: emptyList()) }
     val subtotal = lines.sumOf { it.lineTotal }
 
     fun saveScannedImage(uri: Uri) {
@@ -219,7 +250,6 @@ private fun PurchaseInvoiceDialog(
                 target.outputStream().use { output -> input.copyTo(output); output.fd.sync() }
             } ?: error("تعذر قراءة صورة الفاتورة")
             check(target.length() in 1..6_000_000) { "حجم صورة الفاتورة غير مناسب" }
-            if (invoiceImagePath.isNotBlank()) File(context.filesDir, invoiceImagePath).delete()
             invoiceImagePath = "purchase_invoices/$fileName"
             error = null
         }.onFailure { error = it.localizedMessage ?: "تعذر حفظ صورة الفاتورة" }
@@ -268,7 +298,7 @@ private fun PurchaseInvoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text("فاتورة مشتريات — " + supplier.name) },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(reference, { reference = it }, label = { Text("مرجع فاتورة المورد") }, singleLine = true)
                 val selectedDate = Calendar.getInstance().apply { timeInMillis = invoiceDate }
                 OutlinedButton(onClick = {
@@ -332,29 +362,31 @@ private fun PurchaseInvoiceDialog(
                 }
                 Text("الصافي: " + fmt(subtotal - (discount.toDoubleOrNull() ?: 0.0)) + " ر.س", fontWeight = FontWeight.Bold)
                 Divider()
-                Button(onClick = { launchDocumentScanner() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("إرفاق الفاتورة (ماسح ضوئي)")
-                }
                 if (previewBitmap != null) {
                     Image(previewBitmap.asImageBitmap(), contentDescription = "معاينة الفاتورة الممسوحة",
                         modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("تم إرفاق صورة الفاتورة", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = {
-                            File(context.filesDir, invoiceImagePath).delete()
-                            invoiceImagePath = ""
-                        }) { Text("حذف / إعادة مسح") }
+                        Text("تم إرفاق الفاتورة ✓", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { launchDocumentScanner() }) { Text("تغيير") }
+                        TextButton(onClick = { invoiceImagePath = "" }) { Text("حذف") }
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
-            Button(enabled = lines.isNotEmpty(), onClick = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = { launchDocumentScanner() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.DocumentScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (invoiceImagePath.isBlank()) "إرفاق صورة الفاتورة (ماسح ضوئي)" else "تم إرفاق الفاتورة ✓ (تغيير / عرض)")
+                }
+                Button(enabled = lines.isNotEmpty(), onClick = {
                 val d = discount.toDoubleOrNull()
                 if (d == null || !d.isFinite() || d < 0.0 || d > subtotal) error = "قيمة الخصم غير صحيحة"
                 else onSave(reference, lines, d, payment, invoiceDate, invoiceImagePath)
-            }) { Text("حفظ الفاتورة") }
+                }) { Text("حفظ الفاتورة") }
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
