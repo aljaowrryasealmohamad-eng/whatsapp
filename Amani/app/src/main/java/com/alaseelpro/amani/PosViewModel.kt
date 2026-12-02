@@ -274,6 +274,51 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    fun updatePurchase(
+        existing: PurchaseEntity,
+        lines: List<PurchaseItemEntity>,
+        discount: Double,
+        paymentMethod: String,
+        supplierInvoiceRef: String,
+        invoiceDate: Long,
+        invoiceImagePath: String,
+        onResult: (Result<PurchaseEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val supplier = dao.getSupplier(existing.supplierId) ?: error("المورد غير موجود")
+                require(lines.isNotEmpty()) { "أضف صنفاً واحداً على الأقل" }
+                val subtotal = lines.sumOf { it.quantity * it.unitCost }
+                require(discount.isFinite() && discount >= 0.0 && discount <= subtotal) { "الخصم غير صحيح" }
+                val updated = existing.copy(
+                    supplierInvoiceRef = supplierInvoiceRef.trim(),
+                    paymentMethod = paymentMethod,
+                    subtotal = subtotal,
+                    discount = discount,
+                    total = subtotal - discount,
+                    invoiceDate = invoiceDate,
+                    invoiceImagePath = invoiceImagePath,
+                    syncStatus = if (BuildConfig.IS_BRANCH_APP) "PENDING" else "SYNCED"
+                )
+                val normalized = lines.map { it.copy(itemUuid = java.util.UUID.randomUUID().toString(), purchaseUuid = existing.purchaseUuid) }
+                val imageFile = invoiceImagePath.takeIf { it.isNotBlank() }?.let { File(getApplication<Application>().filesDir, it) }
+                val imageBase64 = imageFile?.takeIf { it.isFile && it.length() in 1..6_000_000 }?.readBytes()?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                dao.updatePurchaseAtomically(updated, normalized, imageBase64)
+                if (existing.invoiceImagePath.isNotBlank() && existing.invoiceImagePath != invoiceImagePath) {
+                    File(getApplication<Application>().filesDir, existing.invoiceImagePath).delete()
+                }
+                updated
+            }
+            if (result.isSuccess && BuildConfig.IS_BRANCH_APP) {
+                enqueueBranchSyncIfReady()
+                syncNowDirect(silent = true)
+            }
+            if (result.isSuccess) schedulePersistentDatabaseBackup()
+            onResult(result)
+        }
+    }
+
     fun commitSupplierPayment(
         supplierId: String, amount: Double, paymentMethod: String, note: String?,
         onResult: (Result<SupplierLedgerEntity>) -> Unit
