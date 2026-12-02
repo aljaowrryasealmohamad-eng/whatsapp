@@ -247,6 +247,7 @@ class DirectMainPointServer(
             SyncMessageType.PAYMENT_PUSH -> acceptPayment(packet)
             SyncMessageType.CUSTOMER_PUSH -> acceptCustomer(packet)
             SyncMessageType.PURCHASE_PUSH -> acceptPurchase(packet)
+            SyncMessageType.PURCHASE_UPDATE_PUSH -> acceptPurchase(packet, isUpdate = true)
             SyncMessageType.SUPPLIER_PAYMENT_PUSH -> acceptSupplierPayment(packet)
             else -> error("Packet type is not accepted by the main point")
         }
@@ -317,7 +318,7 @@ class DirectMainPointServer(
         dao.saveRemoteInvoiceAtomically(invoice, items)
     }
 
-    private suspend fun acceptPurchase(packet: SyncPacket) {
+    private suspend fun acceptPurchase(packet: SyncPacket, isUpdate: Boolean = false) {
         val data = JSONObject(packet.payloadJson)
         val supplierId = data.getString("supplierId")
         if (dao.getSupplier(supplierId) == null) {
@@ -332,7 +333,9 @@ class DirectMainPointServer(
             dao.insertSupplierIfMissing(supplier)
         }
         val purchaseId = data.getString("purchaseUuid")
-        if (dao.purchaseExists(purchaseId)) return
+        val existingPurchase = dao.getPurchase(purchaseId)
+        if (!isUpdate && existingPurchase != null) return
+        if (isUpdate && existingPurchase == null) error("فاتورة المشتريات المطلوب تعديلها غير موجودة على الرئيسي")
         val imageBase64 = data.optString("invoiceImageJpegBase64").takeIf { it.isNotBlank() && it != "null" }
         val invoiceImagePath = imageBase64?.let { encoded ->
             require(encoded.length <= 8_100_000) { "Purchase invoice image is too large" }
@@ -344,7 +347,7 @@ class DirectMainPointServer(
             val target = File(folder, fileName)
             FileOutputStream(target).use { output -> output.write(bytes); output.fd.sync() }
             "purchase_invoices/$fileName"
-        }.orEmpty()
+        } ?: if (isUpdate) existingPurchase!!.invoiceImagePath else data.optString("invoiceImagePath").takeIf { it.isNotBlank() }.orEmpty()
         val purchase = PurchaseEntity(
             purchaseUuid = purchaseId,
             purchaseNumber = data.getString("purchaseNumber"),
@@ -375,7 +378,8 @@ class DirectMainPointServer(
                 lineTotal = item.getDouble("lineTotal")
             )
         }
-        dao.saveRemotePurchaseAtomically(purchase, items)
+        if (isUpdate) dao.updatePurchaseAtomically(purchase, items, enforceBranchPermission = false)
+        else dao.saveRemotePurchaseAtomically(purchase, items)
     }
 
     private suspend fun acceptSupplierPayment(packet: SyncPacket) {
