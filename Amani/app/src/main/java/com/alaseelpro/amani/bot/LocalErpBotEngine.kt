@@ -150,6 +150,31 @@ class LocalErpBotEngine(private val dao: PosDao) {
             )
         }
 
+
+        if (has(q, "توقع المبيعات", "توقع الربح", "نفاد المخزون", "الاصناف الراكده", "الركود", "العملاء المتاخرين")) {
+            if (!canSeeCost) {
+                return BotReply(
+                    "تحليلات الأرباح وقيمة المخزون بالتكلفة مقيدة بصلاحية المشتريات في الجوال الرئيسي. يمكنني عرض ملخص المبيعات والنواقص فقط.",
+                    actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY),
+                    listOf("ملخص اليوم", "نواقص المخزون")
+                )
+            }
+            val month = AccountingAnalyticsEngine.monthRange()
+            val snapshot = AccountingAnalyticsEngine.calculate(dao, month.first, month.second, if (BuildConfig.IS_BRANCH_APP) settings?.pointCode ?: "ALL" else "ALL")
+            val stockouts = snapshot.stockoutForecasts.take(8).joinToString("\n") { "• " + it.first + ": نحو " + it.second + " يوم" }.ifBlank { "لا توجد بيانات بيع كافية لحساب نفاد متوقع." }
+            val stale = snapshot.staleProducts.take(8).joinToString("\n") { "• " + it.first + ": " + money(it.second) }.ifBlank { "لا توجد أصناف راكدة مسجلة حالياً." }
+            val overdue = snapshot.overdueCustomers.take(8).joinToString("\n") { "• " + it.first + ": " + money(it.second) }.ifBlank { "لا توجد ذمم متأخرة وفق آخر حركة دفترية." }
+            return BotReply(
+                "توقع نهاية الشهر وفق متوسط المبيعات اليومي: " + money(snapshot.projectedMonthSales) +
+                    "\nصافي الربح المتوقع: " + money(snapshot.projectedMonthProfit) +
+                    "\nأيام نفاد متوقعة:\n" + stockouts +
+                    "\nالأصناف الراكدة وقيمتها بالتكلفة:\n" + stale +
+                    "\nالعملاء المتأخرون:\n" + overdue,
+                actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY, "فتح السجل المحلي" to BotActionTarget.OPEN_INVOICES),
+                listOf("صافي الربح", "نواقص المخزون", "ديون العملاء")
+            )
+        }
+
         if (isMainPoint && has(q, "مبيعات الفروع", "مقارنه الفروع", "الفروع اليوم", "مبيعات كل فرع")) {
             val (start, end) = todayRange()
             val invoices = dao.getInvoicesBetween(start, end)
