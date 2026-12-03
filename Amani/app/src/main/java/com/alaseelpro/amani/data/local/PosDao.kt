@@ -88,8 +88,8 @@ abstract class PosDao {
     abstract suspend fun countPurchasesForPoint(pointCode: String): Int
     @Query("UPDATE branches SET allowPurchases = :allow WHERE pointCode = :pointCode")
     abstract suspend fun updateBranchPurchasesPermission(pointCode: String, allow: Boolean): Int
-    @Query("UPDATE ProductEntity SET stockQty = stockQty + :quantity, costPrice = :unitCost, price = CASE WHEN :updateSellingPrice THEN :unitCost ELSE price END, updatedAt = :updatedAt WHERE productId = :productId AND isActive = 1")
-    abstract suspend fun addPurchasedStock(productId: String, quantity: Int, unitCost: Double, updatedAt: Long, updateSellingPrice: Boolean = false): Int
+    @Query("UPDATE ProductEntity SET stockQty = stockQty + :quantity, costPrice = :unitCost, price = CASE WHEN :updateSellingPrice AND :sellingPrice > 0 THEN :sellingPrice ELSE price END, updatedAt = :updatedAt WHERE productId = :productId AND isActive = 1")
+    abstract suspend fun addPurchasedStock(productId: String, quantity: Int, unitCost: Double, updatedAt: Long, updateSellingPrice: Boolean = false, sellingPrice: Double = 0.0): Int
     @Query("UPDATE suppliers SET balanceOwed = :balance, updatedAt = :updatedAt WHERE supplierId = :supplierId")
     abstract suspend fun setSupplierBalance(supplierId: String, balance: Double, updatedAt: Long): Int
 
@@ -119,7 +119,7 @@ abstract class PosDao {
         insertPurchase(purchase)
         insertPurchaseItems(items)
         items.filter { it.productId != null }.forEach { item ->
-            check(addPurchasedStock(item.productId!!, item.quantity, item.unitCost, purchase.createdAt, item.updateSellingPrice) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${item.itemName}" }
+            check(addPurchasedStock(item.productId!!, item.quantity, item.unitCost, purchase.createdAt, item.updateSellingPrice, item.sellingPrice) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${item.itemName}" }
         }
         if (purchase.paymentMethod == "CREDIT") {
             val balance = supplier.balanceOwed + purchase.total
@@ -128,7 +128,7 @@ abstract class PosDao {
         }
         if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
             val payloadItems = org.json.JSONArray().apply {
-                items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId).put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal).put("updateSellingPrice", item.updateSellingPrice)) }
+                items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId).put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal).put("updateSellingPrice", item.updateSellingPrice).put("sellingPrice", item.sellingPrice)) }
             }
             insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_PUSH", entityUuid = purchase.purchaseUuid,
                 payloadJson = org.json.JSONObject().put("purchaseUuid", purchase.purchaseUuid).put("purchaseNumber", purchase.purchaseNumber).put("pointCode", purchase.pointCode).put("supplierInvoiceRef", purchase.supplierInvoiceRef).put("supplierId", purchase.supplierId).put("supplierName", purchase.supplierName).put("paymentMethod", purchase.paymentMethod).put("subtotal", purchase.subtotal).put("discount", purchase.discount).put("total", purchase.total).put("createdAt", purchase.createdAt).put("invoiceDate", purchase.invoiceDate).put("invoiceImagePath", purchase.invoiceImagePath).put("invoiceImageJpegBase64", invoiceImageJpegBase64).put("supplier", org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)).put("items", payloadItems).toString(), createdAt = purchase.createdAt))
@@ -165,7 +165,7 @@ abstract class PosDao {
         items.filter { it.productId != null }.groupBy { it.productId!! }.forEach { (id, rows) ->
             val qty = rows.sumOf { it.quantity }
             val cost = rows.last().unitCost
-            check(addPurchasedStock(id, qty, cost, purchase.createdAt, rows.any { it.updateSellingPrice }) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${rows.first().itemName}" }
+            check(addPurchasedStock(id, qty, cost, purchase.createdAt, rows.any { it.updateSellingPrice }, rows.lastOrNull { it.updateSellingPrice }?.sellingPrice ?: 0.0) == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط: ${rows.first().itemName}" }
         }
         val ledgerId = "purchase-" + old.purchaseUuid
         val allLedger = getSupplierLedgerOnce(old.supplierId)
