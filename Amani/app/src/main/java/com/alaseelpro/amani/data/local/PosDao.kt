@@ -585,7 +585,7 @@ abstract class PosDao {
             taxRate = 0.0,
             taxAmount = 0.0,
             total = total,
-            qrPayload = null,
+            qrPayload = "REF:INV-" + invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(now)),
             createdAt = now
         )
         val invoiceItems = lines.map { line ->
