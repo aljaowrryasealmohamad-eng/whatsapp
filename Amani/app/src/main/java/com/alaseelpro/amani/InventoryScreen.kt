@@ -50,6 +50,8 @@ fun InventoryScreen(viewModel: PosViewModel, initialSection: Int = 0) {
 @Composable
 private fun InventoryProductsScreen(viewModel: PosViewModel) {
     val context = LocalContext.current
+    val settings by viewModel.settings.collectAsState()
+    val canSeeCost = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
     val mainProducts by viewModel.inventoryProducts.collectAsState()
     val branchProducts by viewModel.products.collectAsState()
     val products = if (BuildConfig.IS_BRANCH_APP) branchProducts else mainProducts
@@ -150,7 +152,15 @@ private fun InventoryProductsScreen(viewModel: PosViewModel) {
                                 )
                             }
                             Text("الباركود: ${product.barcode ?: "غير مسجل"}", style = MaterialTheme.typography.bodySmall)
-                            Text("السعر: ${String.format(Locale.US, "%,.2f ر.س", product.price)}", style = MaterialTheme.typography.bodySmall)
+                            Text("سعر البيع: ${String.format(Locale.US, "%,.2f ر.س", product.price)}", style = MaterialTheme.typography.bodySmall)
+                            if (canSeeCost) {
+                                val unitProfit = product.price - product.costPrice
+                                val marginPercent = if (product.price > 0.0) unitProfit / product.price * 100.0 else 0.0
+                                Text("سعر الشراء (التكلفة): ${String.format(Locale.US, "%,.2f ر.س", product.costPrice)}", style = MaterialTheme.typography.bodySmall)
+                                Text("ربح الوحدة: ${String.format(Locale.US, "%,.2f ر.س", unitProfit)} (${String.format(Locale.US, "%.1f", marginPercent)}%)",
+                                    color = if (unitProfit < 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                             if (low) Text("تنبيه: الكمية عند حد التنبيه أو أقل (${product.minStockAlert})", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             if (!BuildConfig.IS_BRANCH_APP) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,7 +191,7 @@ private fun InventoryProductsScreen(viewModel: PosViewModel) {
             initialBarcode = scannedBarcode,
             onScan = { scanBarcode { scannedBarcode = it } },
             onDismiss = { showEditor = false },
-            onSave = { name, barcode, price, qty, alert ->
+            onSave = { name, barcode, costPrice, price, qty, alert ->
                 val product = ProductEntity(
                     productId = editing?.productId ?: UUID.randomUUID().toString(),
                     name = name,
@@ -191,7 +201,7 @@ private fun InventoryProductsScreen(viewModel: PosViewModel) {
                     updatedAt = System.currentTimeMillis(),
                     stockQty = qty,
                     minStockAlert = alert,
-                    costPrice = editing?.costPrice ?: 0.0
+                    costPrice = costPrice
                 )
                 viewModel.saveProduct(product) { result ->
                     feedback = result.fold({ "تم حفظ الصنف" }, { it.message ?: "تعذر حفظ الصنف" })
@@ -228,10 +238,11 @@ private fun ProductEditorDialog(
     initialBarcode: String?,
     onScan: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (String, String?, Double, Int, Int) -> Unit
+    onSave: (String, String?, Double, Double, Int, Int) -> Unit
 ) {
     var name by remember(initial?.productId) { mutableStateOf(initial?.name.orEmpty()) }
     var barcode by remember(initial?.productId, initialBarcode) { mutableStateOf(initialBarcode ?: initial?.barcode.orEmpty()) }
+    var costPrice by remember(initial?.productId) { mutableStateOf(initial?.costPrice?.takeIf { it > 0.0 }?.toString() ?: "") }
     var price by remember(initial?.productId) { mutableStateOf(initial?.price?.toString() ?: "") }
     var qty by remember(initial?.productId) { mutableStateOf(initial?.stockQty?.toString() ?: "0") }
     var alert by remember(initial?.productId) { mutableStateOf(initial?.minStockAlert?.toString() ?: "5") }
@@ -247,7 +258,15 @@ private fun ProductEditorDialog(
                     Icon(Icons.Default.QrCodeScanner, contentDescription = null)
                     Text("مسح باركود بالكاميرا")
                 }
-                OutlinedTextField(price, { price = it }, label = { Text("السعر") }, singleLine = true)
+                OutlinedTextField(costPrice, { costPrice = it }, label = { Text("سعر الشراء (التكلفة)") }, singleLine = true)
+                OutlinedTextField(price, { price = it }, label = { Text("سعر البيع للعميل") }, singleLine = true)
+                val parsedCost = costPrice.toDoubleOrNull() ?: 0.0
+                val parsedSale = price.toDoubleOrNull() ?: 0.0
+                Text("ربح الوحدة: ${String.format(Locale.US, "%,.2f", parsedSale - parsedCost)} ر.س",
+                    color = if (parsedSale < parsedCost) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                if (price.isNotBlank() && costPrice.isNotBlank() && parsedSale < parsedCost) {
+                    Text("تنبيه: سعر البيع أقل من سعر الشراء؛ راجع القيم قبل الحفظ.", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
                 OutlinedTextField(qty, { qty = it }, label = { Text("الكمية الحالية") }, singleLine = true)
                 OutlinedTextField(alert, { alert = it }, label = { Text("حد تنبيه انخفاض المخزون") }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -256,11 +275,12 @@ private fun ProductEditorDialog(
         confirmButton = {
             Button(onClick = {
                 val p = price.toDoubleOrNull()
+                val cost = costPrice.toDoubleOrNull() ?: 0.0
                 val q = qty.toIntOrNull()
                 val a = alert.toIntOrNull()
-                if (name.isBlank() || p == null || !p.isFinite() || p < 0 || q == null || q < 0 || a == null || a < 0) {
+                if (name.isBlank() || p == null || !p.isFinite() || p < 0 || !cost.isFinite() || cost < 0.0 || q == null || q < 0 || a == null || a < 0) {
                     error = "أدخل اسماً وسعراً وكمية وحد تنبيه صحيحة"
-                } else onSave(name.trim(), barcode.trim().takeIf { it.isNotBlank() }, p, q, a)
+                } else onSave(name.trim(), barcode.trim().takeIf { it.isNotBlank() }, cost, p, q, a)
             }) { Text("حفظ") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
