@@ -144,7 +144,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val operatingExpenses = dao.getExpensesBetween(0L, System.currentTimeMillis() + 1L).sumOf { it.amount }
             val netProfit = grossProfit - operatingExpenses
             return BotReply(
-                "صافي الربح التقديري من البنود ذات التكلفة المسجلة بعد المصروفات التشغيلية: ${money(netProfit)}.\\nالربح الإجمالي قبل المصروفات: ${money(grossProfit)}، والمصروفات: ${money(operatingExpenses)}. البنود القديمة التي لم يُسجل لها سعر تكلفة وقت البيع غير داخلة في الحساب.",
+                "صافي الربح التقديري من البنود ذات التكلفة المسجلة بعد المصروفات التشغيلية: ${money(netProfit)}.\nالربح الإجمالي قبل المصروفات: ${money(grossProfit)}، والمصروفات: ${money(operatingExpenses)}. البنود القديمة التي لم يُسجل لها سعر تكلفة وقت البيع غير داخلة في الحساب.",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY, "فتح المشتريات" to BotActionTarget.OPEN_PURCHASES),
                 listOf("ملخص اليوم", "إجمالي المشتريات")
             )
