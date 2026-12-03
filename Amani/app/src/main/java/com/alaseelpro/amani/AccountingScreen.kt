@@ -411,8 +411,8 @@ fun AccountingScreen() {
             listOf("ALL" to "الكل", "CASH" to "نقدي", "CARD" to "شبكة", "CREDIT" to "آجل").forEach { FilterChip(payment == it.first, { setPayment(it.first) }, label = { Text(it.second) }) }
         }
         Text("عدد السجلات: " + filtered.size, style = MaterialTheme.typography.labelSmall)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            items(filtered, key = { it.type + it.reference }) { row ->
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            filtered.forEach { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
