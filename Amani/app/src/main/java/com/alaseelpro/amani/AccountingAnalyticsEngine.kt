@@ -23,7 +23,7 @@ object AccountingAnalyticsEngine {
         val productMap = products.associateBy { it.productId }
         val invoiceItems = invoices.flatMap { dao.getInvoiceItems(it.invoiceUuid) }
         val sales = invoices.sumOf { it.total }
-        val cogs = invoiceItems.sumOf { item -> item.quantity * (item.productId?.let(productMap::get)?.costPrice ?: 0.0) }
+        val cogs = invoiceItems.sumOf { item -> item.quantity * item.unitCostAtSale }
         val expenseTotal = expenses.sumOf { it.amount }
         val gross = sales - cogs
         val net = gross - expenseTotal
