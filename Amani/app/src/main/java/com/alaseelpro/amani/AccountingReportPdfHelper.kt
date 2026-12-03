@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -103,27 +104,36 @@ object AccountingReportPdfHelper {
                 val canvas = page.canvas
                 canvas.drawColor(Color.WHITE)
                 paint.color = dark
-                canvas.drawRect(0f, 0f, 595f, 128f, paint)
-                drawText(canvas, settings.storeName.ifBlank { "أرجوان الخير" }, 34f, 36f, 20f, Color.WHITE, true)
-                drawText(canvas, settings.storeAddress.take(72), 34f, 58f, 10f, Color.LTGRAY)
-                drawText(canvas, settings.storePhone, 34f, 76f, 10f, Color.LTGRAY)
+                canvas.drawRect(0f, 0f, 595f, 112f, paint)
+                // Brand identity on the right; report metadata on the left.
                 settings.storeLogoPath.takeIf { it.isNotBlank() }?.let { logoPath ->
                     runCatching { BitmapFactory.decodeFile(logoPath) }.getOrNull()?.let { logo ->
-                        canvas.drawBitmap(logo, null, RectF(510f, 12f, 575f, 78f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        val logoRect = RectF(520f, 14f, 574f, 68f)
+                        val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                        canvas.drawRoundRect(logoRect, 8f, 8f, clipPaint)
+                        canvas.save()
+                        val clipPath = Path().apply { addRoundRect(logoRect, 8f, 8f, Path.Direction.CW) }
+                        canvas.clipPath(clipPath)
+                        canvas.drawBitmap(logo, null, logoRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        canvas.restore()
                         logo.recycle()
                     }
                 }
-                drawText(canvas, titles[type].orEmpty(), 34f, 105f, 17f, Color.WHITE, true)
-                drawText(canvas, "الفرع: " + branch, 370f, 36f, 10f, Color.WHITE)
-                drawText(canvas, "من " + dateFmt.format(Date(fromMs)) + " إلى " + dateFmt.format(Date(toMs)), 330f, 58f, 10f, Color.WHITE)
-                drawText(canvas, "رقم التقرير: " + reportRef, 330f, 78f, 9f, Color.LTGRAY)
-                val kpis = listOf("الإجمالي" to moneyFmt.format(summary), "صافي الربح" to moneyFmt.format(snapshot.netProfit), "المصروفات" to moneyFmt.format(snapshot.expenses))
+                drawText(canvas, settings.storeName.ifBlank { "أرجوان الخير" }, 508f, 34f, 18f, Color.WHITE, true, Paint.Align.RIGHT)
+                drawText(canvas, settings.storeAddress.take(55), 508f, 53f, 10f, Color.LTGRAY, false, Paint.Align.RIGHT)
+                drawText(canvas, settings.storePhone, 508f, 69f, 10f, Color.LTGRAY, false, Paint.Align.RIGHT)
+                drawText(canvas, titles[type].orEmpty(), 28f, 34f, 15f, Color.WHITE, true)
+                drawText(canvas, "الفرع: " + if (branch == "ALL") "كل الفروع" else branch, 28f, 54f, 10f, Color.WHITE)
+                drawText(canvas, "من " + dateFmt.format(Date(fromMs)) + " إلى " + dateFmt.format(Date(toMs)), 28f, 72f, 10f, Color.LTGRAY)
+
+                val kpis = listOf("الإجمالي" to (moneyFmt.format(summary) + " ر.س"), "صافي الربح" to (moneyFmt.format(snapshot.netProfit) + " ر.س"), "المصروفات" to (moneyFmt.format(snapshot.expenses) + " ر.س"))
                 kpis.forEachIndexed { index, item ->
                     val left = 28f + index * 183f
+                    val center = left + 85f
                     paint.color = Color.rgb(242, 245, 249)
-                    canvas.drawRoundRect(RectF(left, 145f, left + 170f, 204f), 8f, 8f, paint)
-                    drawText(canvas, item.first, left + 12f, 168f, 10f, dark, true)
-                    drawText(canvas, item.second, left + 12f, 190f, 15f, accent, true)
+                    canvas.drawRoundRect(RectF(left, 126f, left + 170f, 184f), 8f, 8f, paint)
+                    drawText(canvas, item.first, center, 148f, 10f, dark, true, Paint.Align.CENTER)
+                    drawText(canvas, item.second, center, 171f, 15f, accent, true, Paint.Align.CENTER)
                 }
                 val subset = rows.drop(pageIndex * pageRows).take(pageRows)
                 val headers = listOf("المرجع / النوع", "الاسم / البيان", "التفصيل", "المبلغ (ر.س)")
