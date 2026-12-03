@@ -63,8 +63,8 @@ object AccountingAnalyticsEngine {
         val customerMap = dao.getAllCustomersOnce().associateBy { it.customerId }
         val overdue = dao.getAllCustomerLedgerOnce().groupBy { it.customerId }.mapNotNull { (id, entries) ->
             val customer = customerMap[id] ?: return@mapNotNull null
-            val lastDebit = entries.filter { it.debit > 0.0 }.maxOfOrNull { it.createdAt } ?: return@mapNotNull null
-            if (customer.balance > 0.0 && lastDebit < System.currentTimeMillis() - 30L * 86_400_000L) customer.name to customer.balance else null
+            val lastEntry = entries.maxByOrNull { it.createdAt } ?: return@mapNotNull null
+            if (customer.balance > 0.0 && lastEntry.debit > 0.0 && lastEntry.createdAt < System.currentTimeMillis() - 30L * 86_400_000L) customer.name to customer.balance else null
         }.sortedByDescending { it.second }
         return AccountingSnapshot(sales, purchases.sumOf { it.total }, expenseTotal, cogs, gross, net,
             if (sales > 0.0) net / sales * 100.0 else 0.0, cash, bank, receivables, payables,
