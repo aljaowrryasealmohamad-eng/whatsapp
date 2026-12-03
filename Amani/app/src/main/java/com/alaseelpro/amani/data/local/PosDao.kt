@@ -700,6 +700,8 @@ abstract class PosDao {
 
     @Query("SELECT * FROM issued_reports ORDER BY issuedAt DESC")
     abstract fun observeIssuedReports(): Flow<List<IssuedReportEntity>>
+    @Query("SELECT * FROM issued_reports ORDER BY issuedAt DESC")
+    abstract suspend fun getAllIssuedReportsOnce(): List<IssuedReportEntity>
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insertIssuedReport(report: IssuedReportEntity)
     @Query("DELETE FROM issued_reports WHERE reportRef = :reportRef")
