@@ -6,4 +6,5 @@
     <cache-path name="shared_statements" path="statements/" />
     <files-path name="saved_statements" path="statements/" />
     <cache-path name="supplier_statements" path="supplier-statements/" />
+    <external-path name="amani_reports" path="Download/AmaniReports/" />
 </paths>
