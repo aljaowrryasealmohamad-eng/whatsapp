@@ -28,6 +28,8 @@ import com.alaseelpro.amani.data.local.PurchaseEntity
 import com.alaseelpro.amani.data.local.PurchaseItemEntity
 import com.alaseelpro.amani.data.local.PurchaseWithItems
 import com.alaseelpro.amani.data.local.SupplierLedgerEntity
+import com.alaseelpro.amani.bot.BotReply
+import com.alaseelpro.amani.bot.LocalErpBotEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -486,4 +488,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
             onResult(result)
         }
     }
+    suspend fun answerLocalErpBot(question: String): BotReply =
+        LocalErpBotEngine(dao).answer(question)
+
 }
