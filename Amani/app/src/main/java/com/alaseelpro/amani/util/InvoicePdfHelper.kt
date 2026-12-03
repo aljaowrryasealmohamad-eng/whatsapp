@@ -59,7 +59,7 @@ object InvoicePdfHelper {
             subtotal = invoice.subtotal,
             total = invoice.total,
             footerText = settings.footerText,
-            qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
+            qrPayload = invoice.qrPayload ?: ("REF:INV-" + invoice.invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(invoice.createdAt))),
             paperWidthMm = settings.paperWidthMm,
             storeAddress = settings.storeAddress,
             storeLogoPath = settings.storeLogoPath
@@ -252,7 +252,7 @@ object InvoicePdfHelper {
             y += 8f
             amountRow("الإجمالي النهائي", invoice.total, true)
 
-            val qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}"
+            val qrPayload = invoice.qrPayload ?: ("REF:INV-" + invoice.invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(invoice.createdAt)))
             val qr = com.alaseelpro.amani.data.local.QrCodeGenerator.createBitmap(qrPayload, 92)
             canvas.drawBitmap(qr, null, RectF(margin, y + 4f, margin + 92f, y + 96f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             qr.recycle()
