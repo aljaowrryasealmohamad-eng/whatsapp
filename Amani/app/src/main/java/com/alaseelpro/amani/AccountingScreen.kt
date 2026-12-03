@@ -35,6 +35,7 @@ import java.util.Locale
 private data class AccountingArchiveRow(val type: String, val reference: String, val title: String,
     val method: String, val amount: Double, val date: Long, val reportRef: String? = null)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountingScreen() {
     val context = LocalContext.current
@@ -67,10 +68,10 @@ fun AccountingScreen() {
             val suppliers = dao.getAllSupplierLedgerOnce().filter { it.createdAt >= fromMs && it.createdAt < toMs }
             val issued = dao.getAllIssuedReportsOnce().filter { it.issuedAt >= fromMs && it.issuedAt < toMs }
             buildList {
-                invoices.forEach { add(AccountingArchiveRow("SALES", it.invoiceNumber, it.customerName, it.paymentMethod, it.total, it.createdAt)) }
+                invoices.forEach { add(AccountingArchiveRow("SALES", "INV-" + it.invoiceNumber, it.customerName, it.paymentMethod, it.total, it.createdAt)) }
                 purchases.forEach { add(AccountingArchiveRow("PURCHASES", it.purchaseNumber, it.supplierName, it.paymentMethod, it.total, it.createdAt)) }
-                customers.forEach { add(AccountingArchiveRow("RECEIPT", it.ledgerId, it.description, it.paymentMethod ?: "ALL", it.credit, it.createdAt)) }
-                suppliers.forEach { add(AccountingArchiveRow("PAYMENT", it.ledgerId, it.description, "ALL", it.paidToSupplier, it.createdAt)) }
+                customers.forEach { add(AccountingArchiveRow("RECEIPT", "RCV-" + it.ledgerId, it.description, it.paymentMethod ?: "ALL", it.credit, it.createdAt)) }
+                suppliers.forEach { add(AccountingArchiveRow("PAYMENT", "PAY-" + it.ledgerId, it.description, "ALL", it.paidToSupplier, it.createdAt)) }
                 expenses.forEach { add(AccountingArchiveRow("EXPENSES", it.expenseRef, it.category + " - " + it.note, it.paymentMethod, it.amount, it.createdAt)) }
                 issued.forEach { add(AccountingArchiveRow("REPORT", it.reportRef, it.title, "ALL", it.summaryAmount, it.issuedAt, it.reportRef)) }
             }.sortedByDescending { it.date }
