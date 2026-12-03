@@ -1,5 +1,7 @@
 package com.alaseelpro.amani
 
+// Local-only accounting screens; intentionally excluded from branchPos navigation.
+
 import android.app.DatePickerDialog
 import android.os.Environment
 import androidx.activity.compose.rememberLauncherForActivityResult
