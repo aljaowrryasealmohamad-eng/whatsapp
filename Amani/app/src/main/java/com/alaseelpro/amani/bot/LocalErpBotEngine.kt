@@ -48,10 +48,11 @@ class LocalErpBotEngine(private val dao: PosDao) {
         if (q.isBlank()) return BotReply("اكتب سؤالك وسأبحث في بيانات النظام المحلية.")
 
         val settings = dao.getSettings()
-        val purchaseAllowed = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
+        val canSeeCost = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
+        val purchaseAllowed = canSeeCost
         val isMainPoint = !BuildConfig.IS_BRANCH_APP && settings?.isMainPoint == true
 
-        if (!purchaseAllowed && has(q, "مورد", "موردين", "مشتريات", "مستحقات", "تكلفة الشراء", "سعر الشراء", "هامش الربح", "الربح التقديري")) {
+        if (!purchaseAllowed && has(q, "مورد", "موردين", "مشتريات", "مستحقات", "تكلفة الشراء", "سعر الشراء", "هامش الربح", "الربح التقديري", "صافي الربح", "الارباح", "الأرباح")) {
             return BotReply(
                 "بيانات المشتريات والموردين وتكلفة الشراء والأرباح التقديرية مقيدة بصلاحية الجوال الرئيسي، ولم يمنح هذا الفرع الإذن.",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY),
@@ -136,7 +137,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             )
         }
 
-        if (purchaseAllowed && has(q, "هامش الربح", "الربح التقديري", "ارباح تقديريه")) {
+        if (canSeeCost && has(q, "هامش الربح", "الربح التقديري", "ارباح تقديريه", "صافي الربح", "الارباح", "الأرباح")) {
             val products = dao.getAllProductsOnce().associateBy { it.productId }
             val invoiceItems = dao.getAllInvoiceItemsOnce()
             val pricedItems = invoiceItems.mapNotNull { item ->
