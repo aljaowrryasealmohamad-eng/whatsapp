@@ -30,7 +30,7 @@ private data class ErpBotMessage(
     val reply: BotReply? = null
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ErpBotSheet(
     viewModel: PosViewModel,
