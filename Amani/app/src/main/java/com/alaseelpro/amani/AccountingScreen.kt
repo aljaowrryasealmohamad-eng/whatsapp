@@ -51,6 +51,7 @@ fun AccountingScreen() {
     var branch by rememberSaveable { mutableStateOf("ALL") }
     var branchCodes by remember { mutableStateOf(listOf<String>()) }
     var snapshot by remember { mutableStateOf<AccountingSnapshot?>(null) }
+    var weeklySales by remember { mutableStateOf(List(4) { 0.0 }) }
     var archive by remember { mutableStateOf(listOf<AccountingArchiveRow>()) }
     var expenseDialog by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -62,6 +63,15 @@ fun AccountingScreen() {
     LaunchedEffect(Unit) { branchCodes = withContext(Dispatchers.IO) { dao.getAllBranchesOnce().map { it.pointCode }.distinct().sorted() } }
     LaunchedEffect(fromMs, toMs, branch) {
         snapshot = runCatching { withContext(Dispatchers.IO) { AccountingAnalyticsEngine.calculate(dao, fromMs, toMs, branch) } }.getOrNull()
+        val trendInvoices = withContext(Dispatchers.IO) { dao.getInvoicesBetween(fromMs, toMs).filter { branch == "ALL" || it.pointCode == branch } }
+        val span = (toMs - fromMs).coerceAtLeast(1L)
+        val weeklyTotals = MutableList(4) { 0.0 }
+        trendInvoices.forEach { invoice ->
+            val bucket = (((invoice.createdAt - fromMs).coerceAtLeast(0L) * 4L) / span).toInt().coerceIn(0, 3)
+            weeklyTotals[bucket] += invoice.total
+        }
+        var cumulative = 0.0
+        weeklySales = weeklyTotals.map { cumulative += it; cumulative }
         archive = withContext(Dispatchers.IO) {
             val invoices = dao.getInvoicesBetween(fromMs, toMs).filter { branch == "ALL" || it.pointCode == branch }
             val purchases = dao.getPurchasesBetween(fromMs, toMs, branch)
@@ -154,7 +164,7 @@ fun AccountingScreen() {
             0 -> snapshot?.let { AccountingDashboard(it) } ?: AccountingLoading()
             1 -> snapshot?.let { AccountingBalance(it, settings?.openingCapital ?: 0.0) } ?: AccountingLoading()
             2 -> AccountingReports(fromMs, toMs, branch, busy, { busy = it }, { message = it })
-            3 -> snapshot?.let { AccountingForecast(it) } ?: AccountingLoading()
+            3 -> snapshot?.let { AccountingForecast(it, weeklySales) } ?: AccountingLoading()
             else -> AccountingArchive(archive, archiveType, { archiveType = it }, archivePayment, { archivePayment = it },
                 archiveSearch, { archiveSearch = it }, { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("امسح الرمز المرجعي").setBeepEnabled(false)) },
                 { ref ->
@@ -369,21 +379,57 @@ fun AccountingScreen() {
     }
 }
 
-@Composable private fun AccountingForecast(s: AccountingSnapshot) {
+@Composable private fun AccountingForecast(s: AccountingSnapshot, weeklySales: List<Double>) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("توقع نهاية الشهر بناءً على متوسط المبيعات اليومي حتى الآن", fontWeight = FontWeight.Bold)
+        Text("المبيعات الفعلية والتوقع حتى نهاية الفترة", fontWeight = FontWeight.Bold)
         Text("المبيعات المتوقعة: " + String.format(Locale.US, "%,.2f", s.projectedMonthSales) + " ر.س")
         Text("صافي الربح المتوقع: " + String.format(Locale.US, "%,.2f", s.projectedMonthProfit) + " ر.س")
-        Canvas(Modifier.fillMaxWidth().height(90.dp)) {
-            val values = listOf(s.sales, s.projectedMonthSales).map { it.coerceAtLeast(0.0) }
-            val max = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-            val y1 = size.height - size.height * (values[0] / max).toFloat()
-            val y2 = size.height - size.height * (values[1] / max).toFloat()
-            val x1 = size.width * 0.12f
-            val x2 = size.width * 0.88f
-            drawLine(Color(0xFF168577), androidx.compose.ui.geometry.Offset(x1, y1), androidx.compose.ui.geometry.Offset(x2, y2), 4f)
-            drawCircle(Color(0xFF168577), 6f, androidx.compose.ui.geometry.Offset(x1, y1))
-            drawCircle(Color(0xFF4A78B8), 6f, androidx.compose.ui.geometry.Offset(x2, y2))
+        Canvas(Modifier.fillMaxWidth().height(200.dp)) {
+            val actual = if (weeklySales.size == 4) weeklySales else List(4) { 0.0 }
+            val forecast = actual.toMutableList()
+            forecast[3] = maxOf(s.projectedMonthSales, actual[2])
+            val maxValue = (forecast.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+            val left = 26.dp.toPx()
+            val right = 12.dp.toPx()
+            val top = 18.dp.toPx()
+            val bottom = 28.dp.toPx()
+            val chartHeight = size.height - top - bottom
+            val chartWidth = size.width - left - right
+            for (i in 0..4) {
+                val y = top + chartHeight * i / 4f
+                drawLine(Color(0xFFE5E9EF), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(size.width - right, y), 1.dp.toPx())
+            }
+            val actualPoints = actual.mapIndexed { i, value ->
+                androidx.compose.ui.geometry.Offset(left + chartWidth * i / 3f, top + chartHeight - (value / maxValue).toFloat() * chartHeight)
+            }
+            val forecastPoints = forecast.mapIndexed { i, value ->
+                androidx.compose.ui.geometry.Offset(left + chartWidth * i / 3f, top + chartHeight - (value / maxValue).toFloat() * chartHeight)
+            }
+            for (i in 0 until 3) drawLine(Color(0xFF23395B), actualPoints[i], actualPoints[i + 1], 3.dp.toPx())
+            for (i in 0 until 3) {
+                val a = forecastPoints[i]
+                val b = forecastPoints[i + 1]
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val length = kotlin.math.sqrt(dx * dx + dy * dy)
+                val count = (length / (7.dp.toPx())).toInt().coerceAtLeast(1)
+                for (j in 0 until count step 2) {
+                    val t1 = j.toFloat() / count
+                    val t2 = (j + 1).coerceAtMost(count).toFloat() / count
+                    drawLine(Color(0xFF15966B),
+                        androidx.compose.ui.geometry.Offset(a.x + dx * t1, a.y + dy * t1),
+                        androidx.compose.ui.geometry.Offset(a.x + dx * t2, a.y + dy * t2), 2.dp.toPx())
+                }
+            }
+            actualPoints.forEach { drawCircle(Color(0xFF23395B), 4.dp.toPx(), it) }
+            forecastPoints.forEach { drawCircle(Color(0xFF15966B), 4.dp.toPx(), it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("الأسبوع 1", "الأسبوع 2", "الأسبوع 3", "الأسبوع 4").forEach { Text(it, style = MaterialTheme.typography.labelSmall) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("● المبيعات الفعلية", color = Color(0xFF23395B), style = MaterialTheme.typography.labelSmall)
+            Text("┄ توقع نهاية الفترة", color = Color(0xFF15966B), style = MaterialTheme.typography.labelSmall)
         }
         Text("تقدير أيام نفاد المخزون حسب معدل البيع خلال الشهر", fontWeight = FontWeight.Bold)
         s.stockoutForecasts.take(20).forEach { Text("• " + it.first + ": نحو " + it.second + " يوم", style = MaterialTheme.typography.bodySmall) }
