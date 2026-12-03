@@ -76,7 +76,8 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "''") val printerIp: String = "",
     @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100,
     @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val canAccessPurchases: Boolean = false
+    @ColumnInfo(defaultValue = "0") val canAccessPurchases: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val openingCapital: Double = 0.0
 ) {
     companion object {
         const val PRINTER_TYPE_BLUETOOTH = "BLUETOOTH"
@@ -151,7 +152,8 @@ data class PurchaseItemEntity(
     val itemName: String,
     val quantity: Int,
     val unitCost: Double,
-    val lineTotal: Double
+    val lineTotal: Double,
+    @ColumnInfo(defaultValue = "0") val updateSellingPrice: Boolean = false
 )
 
 @Entity(
@@ -167,4 +169,29 @@ data class SupplierLedgerEntity(
     val creditForSupplier: Double = 0.0,
     val paidToSupplier: Double = 0.0,
     val balanceAfter: Double
+)
+
+
+@Entity(tableName = "expenses", indices = [Index("createdAt"), Index("pointCode")])
+data class ExpenseEntity(
+    @PrimaryKey val expenseUuid: String = UUID.randomUUID().toString(),
+    val expenseRef: String,
+    val pointCode: String = "P01",
+    val category: String,
+    val note: String,
+    val amount: Double,
+    val paymentMethod: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "issued_reports", indices = [Index("issuedAt")])
+data class IssuedReportEntity(
+    @PrimaryKey val reportRef: String,
+    val reportType: String,
+    val title: String,
+    val branchFilter: String,
+    val dateFromMs: Long,
+    val dateToMs: Long,
+    val summaryAmount: Double,
+    val issuedAt: Long = System.currentTimeMillis()
 )
