@@ -685,4 +685,23 @@ abstract class PosDao {
     abstract fun observePendingOutboxCount(): Flow<Int>
 
     @Update abstract suspend fun updateSettings(settings: LocalSettingsEntity): Int
+
+    @Query("SELECT * FROM expenses ORDER BY createdAt DESC")
+    abstract fun observeExpenses(): Flow<List<ExpenseEntity>>
+    @Query("SELECT * FROM expenses WHERE createdAt >= :fromMs AND createdAt < :toMs AND (:pointCode = 'ALL' OR pointCode = :pointCode) ORDER BY createdAt DESC")
+    abstract suspend fun getExpensesBetween(fromMs: Long, toMs: Long, pointCode: String = "ALL"): List<ExpenseEntity>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insertExpense(expense: ExpenseEntity): Long
+    @Query("DELETE FROM expenses WHERE expenseUuid = :expenseUuid")
+    abstract suspend fun deleteExpense(expenseUuid: String): Int
+
+    @Query("SELECT * FROM issued_reports ORDER BY issuedAt DESC")
+    abstract fun observeIssuedReports(): Flow<List<IssuedReportEntity>>
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    abstract suspend fun insertIssuedReport(report: IssuedReportEntity)
+    @Query("DELETE FROM issued_reports WHERE reportRef = :reportRef")
+    abstract suspend fun deleteIssuedReport(reportRef: String): Int
+
+    @Query("SELECT * FROM purchases WHERE createdAt >= :fromMs AND createdAt < :toMs AND (:pointCode = 'ALL' OR pointCode = :pointCode) ORDER BY createdAt DESC")
+    abstract suspend fun getPurchasesBetween(fromMs: Long, toMs: Long, pointCode: String = "ALL"): List<PurchaseEntity>
 }
