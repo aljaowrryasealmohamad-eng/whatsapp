@@ -65,6 +65,7 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
     var previewInvoiceWithItems by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var loadingInvoice by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var localSection by rememberSaveable { mutableIntStateOf(0) }
 
     val filtered = invoices.filter { invoice ->
         val matchesSearch = search.isBlank() ||
@@ -74,7 +75,15 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
         matchesSearch && matchesPayment
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxSize()) {
+        if (!BuildConfig.IS_BRANCH_APP) {
+            TabRow(selectedTabIndex = localSection) {
+                Tab(selected = localSection == 0, onClick = { localSection = 0 }, text = { Text("سجل الفواتير") })
+                Tab(selected = localSection == 1, onClick = { localSection = 1 }, text = { Text("المحاسبة والتقارير") })
+            }
+        }
+        if (BuildConfig.IS_BRANCH_APP || localSection == 0) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("السجل المحلي", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -173,6 +182,10 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
             }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        } else {
+            AccountingScreen()
+        }
     }
 
     preview?.let { bitmap ->
