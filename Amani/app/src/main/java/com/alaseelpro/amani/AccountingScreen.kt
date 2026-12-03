@@ -272,21 +272,66 @@ fun AccountingScreen() {
 }
 
 @Composable private fun AccountingBalance(s: AccountingSnapshot, capital: Double) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("الأصول = الالتزامات + حقوق الملكية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("الأصول: " + s.assets + " ر.س")
-        Text("الالتزامات: " + s.liabilities + " ر.س")
-        Text("حقوق الملكية (رأس المال " + capital + " + نتيجة الفترة): " + s.equity + " ر.س")
-        Text("فرق التوازن: " + s.balanceGap + " ر.س", color = if (kotlin.math.abs(s.balanceGap) < 0.01) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        Canvas(Modifier.fillMaxWidth().height(30.dp)) {
-            val total = (s.assets + s.liabilities + s.equity).coerceAtLeast(1.0); val first = size.width * (s.assets / total).toFloat()
-            drawRect(Color(0xFF168577), size = androidx.compose.ui.geometry.Size(first, size.height))
-            drawRect(Color(0xFF4A78B8), topLeft = androidx.compose.ui.geometry.Offset(first, 0f), size = androidx.compose.ui.geometry.Size(size.width - first, size.height))
+    val cashBank = (s.cash + s.bank).coerceAtLeast(0.0)
+    val customers = s.customerReceivables.coerceAtLeast(0.0)
+    val inventory = s.inventoryAtCost.coerceAtLeast(0.0)
+    val liabilities = (s.supplierPayables + s.vatCollected).coerceAtLeast(0.0)
+    val equity = s.equity.coerceAtLeast(0.0)
+    val segmentColors = listOf(Color(0xFF168577), Color(0xFF4A78B8), Color(0xFFD18B32), Color(0xFFE05252), Color(0xFF23395B))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("الأصول والالتزامات وحقوق الملكية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Canvas(Modifier.fillMaxWidth().height(200.dp)) {
+            val bars = listOf(listOf(cashBank, customers, inventory), listOf(liabilities, equity))
+            val maxTotal = bars.maxOf { it.sum() }.coerceAtLeast(1.0)
+            val top = 20.dp.toPx()
+            val bottom = 20.dp.toPx()
+            val chartHeight = size.height - top - bottom
+            for (i in 0..4) {
+                val y = top + chartHeight * i / 4f
+                drawLine(Color(0xFFE5E9EF), androidx.compose.ui.geometry.Offset(12.dp.toPx(), y), androidx.compose.ui.geometry.Offset(size.width - 12.dp.toPx(), y), 1.dp.toPx())
+            }
+            bars.forEachIndexed { barIndex, segments ->
+                val x = if (barIndex == 0) size.width * 0.27f else size.width * 0.65f
+                val barWidth = size.width * 0.18f
+                var yBottom = top + chartHeight
+                segments.forEachIndexed { segmentIndex, amount ->
+                    val height = (amount / maxTotal).toFloat() * chartHeight
+                    yBottom -= height
+                    drawRoundRect(
+                        segmentColors[if (barIndex == 0) segmentIndex else segmentIndex + 3],
+                        androidx.compose.ui.geometry.Offset(x, yBottom),
+                        androidx.compose.ui.geometry.Size(barWidth, height.coerceAtLeast(if (amount > 0.0) 2.dp.toPx() else 0f)),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+                    )
+                }
+            }
         }
-        listOf("الصندوق" to s.cash, "البنك" to s.bank, "ذمم العملاء" to s.customerReceivables, "المخزون بالتكلفة" to s.inventoryAtCost,
-            "ذمم الموردين" to -s.supplierPayables, "ضريبة المخرجات" to -s.vatCollected, "حقوق الملكية" to s.equity).forEach {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(it.first); Text(String.format(Locale.US, "%,.2f", it.second)) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Text("الأصول", fontWeight = FontWeight.Bold)
+            Text("الالتزامات وحقوق الملكية", fontWeight = FontWeight.Bold)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(Modifier.weight(1f), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E9EF))) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("الأصول", fontWeight = FontWeight.Bold)
+                    Text("الصندوق والبنك: " + String.format(Locale.US, "%.2f", cashBank))
+                    Text("العملاء: " + String.format(Locale.US, "%.2f", customers))
+                    Text("المخزون: " + String.format(Locale.US, "%.2f", inventory))
+                    Text("الإجمالي: " + String.format(Locale.US, "%.2f", s.assets), fontWeight = FontWeight.Bold)
+                }
+            }
+            Card(Modifier.weight(1f), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E9EF))) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("الالتزامات وحقوق الملكية", fontWeight = FontWeight.Bold)
+                    Text("الالتزامات: " + String.format(Locale.US, "%.2f", liabilities))
+                    Text("حقوق الملكية: " + String.format(Locale.US, "%.2f", equity))
+                    Text("الإجمالي: " + String.format(Locale.US, "%.2f", liabilities + equity), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Text("رأس المال: " + String.format(Locale.US, "%.2f", capital) + " ر.س")
+        Text("فرق التوازن: " + String.format(Locale.US, "%.2f", s.balanceGap) + " ر.س",
+            color = if (kotlin.math.abs(s.balanceGap) < 0.01) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
     }
 }
 
