@@ -133,7 +133,7 @@ fun AccountingScreen() {
             Spacer(Modifier.weight(1f))
             Button(onClick = { expenseDialog = true }) { Text("+ تسجيل مصروف") }
         }
-        TabRow(selectedTabIndex = tab, scrollable = true) {
+        ScrollableTabRow(selectedTabIndex = tab) {
             listOf("المتابعة", "الميزانية", "تقارير PDF", "التنبؤ والركود", "السجلات").forEachIndexed { i, title ->
                 Tab(tab == i, { tab = i }, text = { Text(title, maxLines = 1) })
             }
