@@ -3,6 +3,7 @@ package com.alaseelpro.amani
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -105,6 +106,12 @@ object AccountingReportPdfHelper {
                 drawText(canvas, settings.storeName.ifBlank { "أرجوان الخير" }, 34f, 36f, 20f, Color.WHITE, true)
                 drawText(canvas, settings.storeAddress.take(72), 34f, 58f, 10f, Color.LTGRAY)
                 drawText(canvas, settings.storePhone, 34f, 76f, 10f, Color.LTGRAY)
+                settings.storeLogoPath.takeIf { it.isNotBlank() }?.let { logoPath ->
+                    runCatching { BitmapFactory.decodeFile(logoPath) }.getOrNull()?.let { logo ->
+                        canvas.drawBitmap(logo, null, RectF(510f, 12f, 575f, 78f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                        logo.recycle()
+                    }
+                }
                 drawText(canvas, titles[type].orEmpty(), 34f, 105f, 17f, Color.WHITE, true)
                 drawText(canvas, "الفرع: " + branch, 370f, 36f, 10f, Color.WHITE)
                 drawText(canvas, "من " + dateFmt.format(Date(fromMs)) + " إلى " + dateFmt.format(Date(toMs)), 330f, 58f, 10f, Color.WHITE)
