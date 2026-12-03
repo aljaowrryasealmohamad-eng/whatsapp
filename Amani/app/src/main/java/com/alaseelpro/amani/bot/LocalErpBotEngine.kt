@@ -60,11 +60,11 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val total = invoices.sumOf { it.total }
             return BotReply(
                 "ملخص مبيعات اليوم من قاعدة البيانات المحلية:\n" +
-                    "• إجمالي المبيعات: \${money(total)}\n" +
-                    "• عدد الفواتير: \${invoices.size}\n" +
-                    "• نقدي: \${money(cash)}\n" +
-                    "• شبكة/تحويل: \${money(card)}\n" +
-                    "• آجل: \${money(credit)}",
+                    "• إجمالي المبيعات: ${money(total)}\n" +
+                    "• عدد الفواتير: ${invoices.size}\n" +
+                    "• نقدي: ${money(cash)}\n" +
+                    "• شبكة/تحويل: ${money(card)}\n" +
+                    "• آجل: ${money(credit)}",
                 actions("فتح السجل المحلي" to BotActionTarget.OPEN_INVOICES, "فتح البيع اليدوي" to BotActionTarget.OPEN_POS),
                 listOf("نواقص المخزون", "ديون العملاء")
             )
@@ -74,8 +74,8 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val low = dao.getAllProductsOnce().filter { it.isActive && it.stockQty <= it.minStockAlert }
                 .sortedBy { it.stockQty }
             val body = if (low.isEmpty()) "لا توجد أصناف نشطة وصلت إلى حد التنبيه في المخزون."
-            else low.take(20).joinToString("\n") { "• \${it.name}: المتوفر \${it.stockQty}، حد التنبيه \${it.minStockAlert}" } +
-                if (low.size > 20) "\nويوجد \${low.size - 20} صنفاً إضافياً." else ""
+            else low.take(20).joinToString("\n") { "• ${it.name}: المتوفر ${it.stockQty}، حد التنبيه ${it.minStockAlert}" } +
+                if (low.size > 20) "\nويوجد ${low.size - 20} صنفاً إضافياً." else ""
             return BotReply(
                 "الأصناف التي تحتاج مراجعة أو طلبية شراء:\n$body",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY) +
@@ -90,9 +90,9 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val exceeded = customers.filter { it.creditLimit > 0.0 && it.balance > it.creditLimit }
                 .sortedByDescending { it.balance - it.creditLimit }
             val list = if (exceeded.isEmpty()) "لا يوجد عملاء تجاوزوا حد الائتمان."
-            else exceeded.take(15).joinToString("\n") { "• \${it.name}: \${money(it.balance)} (الحد \${money(it.creditLimit)})" }
+            else exceeded.take(15).joinToString("\n") { "• ${it.name}: ${money(it.balance)} (الحد ${money(it.creditLimit)})" }
             return BotReply(
-                "ملخص أرصدة العملاء:\n• إجمالي المستحقات: \${money(total)}\n• عدد العملاء: \${customers.size}\n• المتجاوزون لحد الائتمان: \${exceeded.size}\n$list",
+                "ملخص أرصدة العملاء:\n• إجمالي المستحقات: ${money(total)}\n• عدد العملاء: ${customers.size}\n• المتجاوزون لحد الائتمان: ${exceeded.size}\n$list",
                 actions("فتح حسابات العملاء" to BotActionTarget.OPEN_CUSTOMERS),
                 listOf("ابحث عن عميل باسمه", "ملخص اليوم")
             )
@@ -103,9 +103,9 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val total = suppliers.sumOf { it.balanceOwed }
             val due = suppliers.filter { it.balanceOwed > 0.0 }.sortedByDescending { it.balanceOwed }
             val body = if (due.isEmpty()) "لا توجد مستحقات مسجلة للموردين."
-            else due.take(15).joinToString("\n") { "• \${it.name}: \${money(it.balanceOwed)}" }
+            else due.take(15).joinToString("\n") { "• ${it.name}: ${money(it.balanceOwed)}" }
             return BotReply(
-                "مستحقات الموردين من قاعدة البيانات:\n• الإجمالي: \${money(total)}\n• عدد الموردين المستحق لهم: \${due.size}\n$body",
+                "مستحقات الموردين من قاعدة البيانات:\n• الإجمالي: ${money(total)}\n• عدد الموردين المستحق لهم: ${due.size}\n$body",
                 actions("فتح المشتريات والموردين" to BotActionTarget.OPEN_PURCHASES),
                 listOf("إجمالي المشتريات", "ابحث عن مورد باسمه")
             )
@@ -115,7 +115,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             val purchases = dao.getAllPurchasesOnce()
             val total = purchases.sumOf { it.total }
             return BotReply(
-                "ملخص المشتريات المسجلة:\n• إجمالي قيمة المشتريات: \${money(total)}\n• عدد الفواتير: \${purchases.size}\n• المستحقات الحالية للموردين: \${money(dao.getAllSuppliersOnce().sumOf { it.balanceOwed })}",
+                "ملخص المشتريات المسجلة:\n• إجمالي قيمة المشتريات: ${money(total)}\n• عدد الفواتير: ${purchases.size}\n• المستحقات الحالية للموردين: ${money(dao.getAllSuppliersOnce().sumOf { it.balanceOwed })}",
                 actions("فتح المشتريات والموردين" to BotActionTarget.OPEN_PURCHASES),
                 listOf("مستحقات الموردين", "ابحث عن مورد باسمه")
             )
@@ -131,7 +131,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             }
             val margin = pricedItems.sum()
             return BotReply(
-                "هامش الربح التقديري للأصناف التي لها تكلفة شراء مسجلة: \${money(margin)}.\nهذا تقدير قبل المصروفات والضرائب، ولا يشمل بنود الفواتير التي لا يرتبط صنفها بتكلفة مسجلة.",
+                "هامش الربح التقديري للأصناف التي لها تكلفة شراء مسجلة: ${money(margin)}.\nهذا تقدير قبل المصروفات والضرائب، ولا يشمل بنود الفواتير التي لا يرتبط صنفها بتكلفة مسجلة.",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY, "فتح المشتريات" to BotActionTarget.OPEN_PURCHASES),
                 listOf("ملخص اليوم", "إجمالي المشتريات")
             )
@@ -145,7 +145,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             else branches.joinToString("\n") { branch ->
                 val total = invoices.filter { it.pointCode == branch.pointCode }.sumOf { it.total }
                 val lastSync = if (branch.lastSyncAt > 0L) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(branch.lastSyncAt)) else "لم يتصل بعد"
-                "• \${branch.pointCode} - \${branch.branchName}: \${money(total)} | آخر اتصال: $lastSync"
+                "• ${branch.pointCode} - ${branch.branchName}: ${money(total)} | آخر اتصال: $lastSync"
             }
             return BotReply(
                 "مبيعات الفروع اليوم:\n$body",
@@ -202,7 +202,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             .maxByOrNull { normalizeArabic(it.name).length }
         if (customer != null) {
             return BotReply(
-                "بيانات العميل \${customer.name}:\n• الرصيد المستحق: \${money(customer.balance)}\n• حد الائتمان: \${money(customer.creditLimit)}\n• الهاتف: \${customer.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}",
+                "بيانات العميل ${customer.name}:\n• الرصيد المستحق: ${money(customer.balance)}\n• حد الائتمان: ${money(customer.creditLimit)}\n• الهاتف: ${customer.phone?.takeIf { it.isNotBlank() } ?: "غير مسجل"}",
                 actions("فتح حسابات العملاء" to BotActionTarget.OPEN_CUSTOMERS),
                 listOf("ديون العملاء", "ملخص اليوم")
             )
@@ -214,7 +214,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
             .maxByOrNull { normalizeArabic(it.name).length }
         if (product != null) {
             return BotReply(
-                "بيانات الصنف \${product.name}:\n• سعر البيع: \${money(product.price)}\n• الرصيد بالمخزون: \${product.stockQty}\n• حالة الصنف: \${if (product.isActive) "نشط" else "غير نشط"}",
+                "بيانات الصنف ${product.name}:\n• سعر البيع: ${money(product.price)}\n• الرصيد بالمخزون: ${product.stockQty}\n• حالة الصنف: ${if (product.isActive) "نشط" else "غير نشط"}",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY),
                 listOf("نواقص المخزون", "ملخص اليوم")
             )
@@ -226,7 +226,7 @@ class LocalErpBotEngine(private val dao: PosDao) {
                 .maxByOrNull { normalizeArabic(it.name).length }
             if (supplier != null) {
                 return BotReply(
-                    "بيانات المورد \${supplier.name}:\n• المستحق: \${money(supplier.balanceOwed)}\n• الهاتف: \${supplier.phone.ifBlank { "غير مسجل" }}",
+                    "بيانات المورد ${supplier.name}:\n• المستحق: ${money(supplier.balanceOwed)}\n• الهاتف: ${supplier.phone.ifBlank { "غير مسجل" }}",
                     actions("فتح المشتريات والموردين" to BotActionTarget.OPEN_PURCHASES),
                     listOf("مستحقات الموردين", "إجمالي المشتريات")
                 )
