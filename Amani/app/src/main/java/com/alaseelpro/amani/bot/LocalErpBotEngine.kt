@@ -138,16 +138,13 @@ class LocalErpBotEngine(private val dao: PosDao) {
         }
 
         if (canSeeCost && has(q, "هامش الربح", "الربح التقديري", "ارباح تقديريه", "صافي الربح", "الارباح", "الأرباح")) {
-            val products = dao.getAllProductsOnce().associateBy { it.productId }
             val invoiceItems = dao.getAllInvoiceItemsOnce()
-            val pricedItems = invoiceItems.mapNotNull { item ->
-                val product = item.productId?.let(products::get) ?: return@mapNotNull null
-                if (product.costPrice <= 0.0) return@mapNotNull null
-                item.lineTotal - (item.quantity * product.costPrice)
-            }
-            val margin = pricedItems.sum()
+            val knownCostItems = invoiceItems.filter { it.unitCostAtSale > 0.0 }
+            val grossProfit = knownCostItems.sumOf { it.lineTotal - (it.quantity * it.unitCostAtSale) }
+            val operatingExpenses = dao.getExpensesBetween(0L, System.currentTimeMillis() + 1L).sumOf { it.amount }
+            val netProfit = grossProfit - operatingExpenses
             return BotReply(
-                "هامش الربح التقديري للأصناف التي لها تكلفة شراء مسجلة: ${money(margin)}.\nهذا تقدير قبل المصروفات والضرائب، ولا يشمل بنود الفواتير التي لا يرتبط صنفها بتكلفة مسجلة.",
+                "صافي الربح التقديري من البنود ذات التكلفة المسجلة بعد المصروفات التشغيلية: ${money(netProfit)}.\\nالربح الإجمالي قبل المصروفات: ${money(grossProfit)}، والمصروفات: ${money(operatingExpenses)}. البنود القديمة التي لم يُسجل لها سعر تكلفة وقت البيع غير داخلة في الحساب.",
                 actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY, "فتح المشتريات" to BotActionTarget.OPEN_PURCHASES),
                 listOf("ملخص اليوم", "إجمالي المشتريات")
             )
