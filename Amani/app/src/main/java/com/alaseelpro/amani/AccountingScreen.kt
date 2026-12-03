@@ -196,34 +196,78 @@ fun AccountingScreen() {
 }
 
 @Composable private fun AccountingDashboard(s: AccountingSnapshot) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val colors = listOf(Color(0xFF23395B), Color(0xFFF28C28), Color(0xFFE05252), Color(0xFF15966B))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AccountingKpi("المبيعات", s.sales, Modifier.weight(1f))
-            AccountingKpi("صافي الربح", s.netProfit, Modifier.weight(1f), if (s.netProfit < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            AccountingKpi("صافي الربح", s.netProfit, Modifier.weight(1f), if (s.netProfit < 0) MaterialTheme.colorScheme.error else colors[3])
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AccountingKpi("المصروفات", s.expenses, Modifier.weight(1f))
             AccountingKpi("تكلفة البضاعة", s.costOfGoods, Modifier.weight(1f))
         }
-        Text("المبيعات والمصروفات والربح", fontWeight = FontWeight.Bold)
-        Canvas(Modifier.fillMaxWidth().height(120.dp).padding(6.dp)) {
-            val vals = listOf(s.sales, s.expenses, s.netProfit.coerceAtLeast(0.0)); val max = (vals.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-            vals.forEachIndexed { i, v ->
-                val h = size.height * (v / max).toFloat()
-                drawRect(listOf(Color(0xFF168577), Color(0xFFD18B32), Color(0xFF4A78B8))[i],
-                    androidx.compose.ui.geometry.Offset(i * size.width / 3f + 18f, size.height - h),
-                    androidx.compose.ui.geometry.Size(size.width / 5f, h))
+        Text("مقارنة الأداء المالي", fontWeight = FontWeight.Bold)
+        Canvas(Modifier.fillMaxWidth().height(200.dp)) {
+            val values = listOf(s.sales, s.costOfGoods, s.expenses, s.netProfit).map { it.coerceAtLeast(0.0) }
+            val maxValue = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+            val left = 26.dp.toPx(); val right = 8.dp.toPx(); val top = 26.dp.toPx(); val bottom = 12.dp.toPx()
+            val chartHeight = size.height - top - bottom
+            for (i in 0..4) {
+                val y = top + chartHeight * i / 4f
+                drawLine(Color(0xFFE5EAF0), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(size.width - right, y), 1.dp.toPx())
+            }
+            val slot = (size.width - left - right) / 4f
+            values.forEachIndexed { index, value ->
+                val h = (value / maxValue).toFloat() * chartHeight
+                val x = left + slot * index + slot * 0.25f
+                val w = slot * 0.5f
+                drawRoundRect(colors[index], androidx.compose.ui.geometry.Offset(x, top + chartHeight - h),
+                    androidx.compose.ui.geometry.Size(w, h.coerceAtLeast(2.dp.toPx())),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(7.dp.toPx()))
             }
         }
-        Text("السيولة والذمم", fontWeight = FontWeight.Bold)
-        Canvas(Modifier.size(120.dp).align(Alignment.CenterHorizontally)) {
-            val vals = listOf(s.cash, s.bank, s.customerReceivables, s.supplierPayables).map { it.coerceAtLeast(0.0) }
-            val total = vals.sum().coerceAtLeast(1.0); val colors = listOf(Color(0xFF168577), Color(0xFF4A78B8), Color(0xFFD18B32), Color(0xFF9B6BB0))
-            var start = -90f
-            vals.forEachIndexed { i, v -> val sweep = (v / total * 360.0).toFloat(); drawArc(colors[i], start, sweep, false, style = Stroke(width = 25.dp.toPx())); start += sweep }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf("المبيعات", "التكلفة", "المصروفات", "صافي الربح").forEachIndexed { i, label ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("●", color = colors[i])
+                    Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(String.format(Locale.US, "%.0f", listOf(s.sales, s.costOfGoods, s.expenses, s.netProfit)[i]), style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
-        Text("الصندوق: " + s.cash + " | البنك: " + s.bank + " | العملاء: " + s.customerReceivables + " | الموردون: " + s.supplierPayables, style = MaterialTheme.typography.bodySmall)
-        Text("ضريبة المخرجات: " + s.vatCollected + " ر.س", style = MaterialTheme.typography.bodySmall)
+        Divider(color = Color(0xFFE5E9EF))
+        Text("توزيع الأرصدة والسيولة", fontWeight = FontWeight.Bold)
+        val values = listOf(s.cash, s.bank, s.customerReceivables, s.inventoryAtCost, s.supplierPayables).map { it.coerceAtLeast(0.0) }
+        val labels = listOf("الصندوق", "البنك", "العملاء", "المخزون", "الموردين")
+        val donutColors = listOf(Color(0xFF168577), Color(0xFF4A78B8), Color(0xFFD18B32), Color(0xFF9B6BB0), Color(0xFFE05252))
+        val total = values.sum()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+                    var startAngle = -90f
+                    values.forEachIndexed { index, value ->
+                        val sweep = if (total > 0.0) (value / total * 360.0).toFloat() else 0f
+                        drawArc(donutColors[index], startAngle, sweep, false, style = Stroke(width = 24.dp.toPx()))
+                        startAngle += sweep
+                    }
+                    if (total <= 0.0) drawArc(Color(0xFFE5E9EF), 0f, 360f, false, style = Stroke(width = 24.dp.toPx()))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("الإجمالي", style = MaterialTheme.typography.labelSmall)
+                    Text(String.format(Locale.US, "%.0f", total), fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                labels.forEachIndexed { index, label ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("●", color = donutColors[index])
+                        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text(String.format(Locale.US, "%.0f", values[index]), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        Text("ضريبة المخرجات: " + String.format(Locale.US, "%.2f", s.vatCollected) + " ر.س", style = MaterialTheme.typography.bodySmall)
     }
 }
 
