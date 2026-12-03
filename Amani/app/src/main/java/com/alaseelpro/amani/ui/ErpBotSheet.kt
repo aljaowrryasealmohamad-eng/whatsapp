@@ -67,7 +67,7 @@ fun ErpBotSheet(
         sending = true
         scope.launch {
             val reply = runCatching { viewModel.answerLocalErpBot(question) }
-                .getOrElse { BotReply("تعذر قراءة البيانات المحلية: \${it.message ?: "خطأ غير معروف"}") }
+                .getOrElse { BotReply("تعذر قراءة البيانات المحلية: ${it.message ?: "خطأ غير معروف"}") }
             messages.add(ErpBotMessage(false, reply.text, reply))
             sending = false
         }
