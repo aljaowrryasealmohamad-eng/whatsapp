@@ -634,6 +634,7 @@ abstract class PosDao {
                 .put("discount", discount)
                 .put("taxRate", 0.0)
                 .put("taxAmount", 0.0)
+                .put("qrPayload", invoice.qrPayload)
                 .put("total", total)
                 .put("items", itemsJson)
                 .put("createdAt", now)
