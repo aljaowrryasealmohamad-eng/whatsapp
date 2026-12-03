@@ -252,9 +252,15 @@ class DirectMainPointServer(
             else -> error("Packet type is not accepted by the main point")
         }
         dao.updateBranchLastSync(envelope.senderPointCode, System.currentTimeMillis())
-        if (!BuildConfig.IS_BRANCH_APP && DatabaseBackupManager.hasPersistentTree(appContext)) {
-            DatabaseBackupManager.syncToPersistentMasterFile(appContext)
-                .onFailure { Log.w(TAG, "Persistent database backup after branch sync failed", it) }
+        if (!BuildConfig.IS_BRANCH_APP) {
+            if (DatabaseBackupManager.hasAllFilesAccess()) {
+                DatabaseBackupManager.autoSyncToFixedFile(appContext)
+                    .onFailure { Log.w(TAG, "Fixed-path database backup after branch sync failed", it) }
+            }
+            if (DatabaseBackupManager.hasPersistentTree(appContext)) {
+                DatabaseBackupManager.syncToPersistentMasterFile(appContext)
+                    .onFailure { Log.w(TAG, "Legacy persistent database backup after branch sync failed", it) }
+            }
         }
     }
 
