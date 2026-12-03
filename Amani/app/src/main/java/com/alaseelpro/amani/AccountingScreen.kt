@@ -143,6 +143,13 @@ fun AccountingScreen() {
                 Tab(tab == i, { tab = i }, text = { Text(title, maxLines = 1) })
             }
         }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE5E9EF))
+        ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
         when (tab) {
             0 -> snapshot?.let { AccountingDashboard(it) } ?: AccountingLoading()
             1 -> snapshot?.let { AccountingBalance(it, settings?.openingCapital ?: 0.0) } ?: AccountingLoading()
@@ -155,6 +162,8 @@ fun AccountingScreen() {
                     if (pdf.exists()) runCatching { AccountingReportPdfHelper.preview(context, pdf) }.onFailure { message = it.message }
                     else message = "ملف التقرير غير موجود"
                 })
+        }
+        }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
