@@ -267,13 +267,29 @@ fun AccountingScreen() {
 
 @Composable private fun AccountingForecast(s: AccountingSnapshot) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Text("مؤشرات الركود والنواقص من بيانات الجهاز", fontWeight = FontWeight.Bold)
-        Text("نتيجة الفترة الحالية: " + s.netProfit + " ر.س — هامش صافي الربح: " + String.format(Locale.US, "%.1f", s.marginPercent) + "%")
+        Text("توقع نهاية الشهر بناءً على متوسط المبيعات اليومي حتى الآن", fontWeight = FontWeight.Bold)
+        Text("المبيعات المتوقعة: " + String.format(Locale.US, "%,.2f", s.projectedMonthSales) + " ر.س")
+        Text("صافي الربح المتوقع: " + String.format(Locale.US, "%,.2f", s.projectedMonthProfit) + " ر.س")
+        Canvas(Modifier.fillMaxWidth().height(90.dp)) {
+            val values = listOf(s.sales, s.projectedMonthSales).map { it.coerceAtLeast(0.0) }
+            val max = (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+            val y1 = size.height - size.height * (values[0] / max).toFloat()
+            val y2 = size.height - size.height * (values[1] / max).toFloat()
+            val x1 = size.width * 0.12f
+            val x2 = size.width * 0.88f
+            drawLine(Color(0xFF168577), androidx.compose.ui.geometry.Offset(x1, y1), androidx.compose.ui.geometry.Offset(x2, y2), 4f)
+            drawCircle(Color(0xFF168577), 6f, androidx.compose.ui.geometry.Offset(x1, y1))
+            drawCircle(Color(0xFF4A78B8), 6f, androidx.compose.ui.geometry.Offset(x2, y2))
+        }
+        Text("تقدير أيام نفاد المخزون حسب معدل البيع خلال الشهر", fontWeight = FontWeight.Bold)
+        s.stockoutForecasts.take(20).forEach { Text("• " + it.first + ": نحو " + it.second + " يوم", style = MaterialTheme.typography.bodySmall) }
         Text("أصناف تحتاج إعادة طلب (" + s.lowStockProducts.size + ")", fontWeight = FontWeight.Bold)
-        s.lowStockProducts.take(40).forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+        s.lowStockProducts.take(30).forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
         Text("أصناف راكدة لأكثر من 14 يوماً وقيمة مخزونها بالتكلفة", fontWeight = FontWeight.Bold)
-        s.staleProducts.take(40).forEach { Text("• " + it.first + " — " + String.format(Locale.US, "%,.2f", it.second) + " ر.س", style = MaterialTheme.typography.bodySmall) }
-        Text("لا تتوفر حالياً سلسلة زمنية كافية لتوقع نفاد الأصناف أو المبيعات؛ هذه مؤشرات محلية وصفية وليست تنبؤاً إحصائياً.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        s.staleProducts.take(30).forEach { Text("• " + it.first + " — " + String.format(Locale.US, "%,.2f", it.second) + " ر.س", style = MaterialTheme.typography.bodySmall) }
+        Text("عملاء متأخرون في السداد (آخر حركة مدينة أقدم من 30 يوماً)", fontWeight = FontWeight.Bold)
+        s.overdueCustomers.take(20).forEach { Text("• " + it.first + " — " + String.format(Locale.US, "%,.2f", it.second) + " ر.س", style = MaterialTheme.typography.bodySmall) }
+        Text("مقترحات التحسين: تحصيل الذمم المتأخرة أولاً، ثم معالجة الأصناف الراكدة، ثم طلب الأصناف التي اقترب نفادها.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
