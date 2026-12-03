@@ -20,7 +20,6 @@ object AccountingAnalyticsEngine {
         val purchases = dao.getPurchasesBetween(fromMs, toMs, pointCode)
         val expenses = dao.getExpensesBetween(fromMs, toMs, pointCode)
         val products = dao.getAllProductsOnce()
-        val productMap = products.associateBy { it.productId }
         val invoiceItems = invoices.flatMap { dao.getInvoiceItems(it.invoiceUuid) }
         val sales = invoices.sumOf { it.total }
         val cogs = invoiceItems.sumOf { item -> item.quantity * item.unitCostAtSale }
@@ -36,7 +35,10 @@ object AccountingAnalyticsEngine {
         val assets = cash + bank + receivables + inventoryCost
         val liabilities = payables + vat
         val equity = (dao.getSettings()?.openingCapital ?: 0.0) + net
-        val stale = products.filter { it.stockQty > 0 && it.costPrice > 0.0 && it.updatedAt < toMs - 14L * 24 * 60 * 60 * 1000 }
+        val cutoff = System.currentTimeMillis() - 14L * 24 * 60 * 60 * 1000
+        val recentInvoices = dao.getInvoices().filter { it.createdAt >= cutoff }
+        val recentlySoldIds = recentInvoices.flatMap { dao.getInvoiceItems(it.invoiceUuid) }.mapNotNull { it.productId }.toSet()
+        val stale = products.filter { it.stockQty > 0 && it.costPrice > 0.0 && it.productId !in recentlySoldIds }
             .map { it.name to (it.stockQty * it.costPrice) }.sortedByDescending { it.second }
         val low = products.filter { it.isActive && it.stockQty <= it.minStockAlert }.map { it.name }
         return AccountingSnapshot(sales, purchases.sumOf { it.total }, expenseTotal, cogs, gross, net,
