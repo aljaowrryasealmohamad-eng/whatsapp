@@ -686,6 +686,9 @@ abstract class PosDao {
 
     @Update abstract suspend fun updateSettings(settings: LocalSettingsEntity): Int
 
+    @Query("SELECT * FROM CustomerLedgerEntity ORDER BY createdAt DESC")
+    abstract suspend fun getAllCustomerLedgerOnce(): List<CustomerLedgerEntity>
+
     @Query("SELECT * FROM expenses ORDER BY createdAt DESC")
     abstract fun observeExpenses(): Flow<List<ExpenseEntity>>
     @Query("SELECT * FROM expenses WHERE createdAt >= :fromMs AND createdAt < :toMs AND (:pointCode = 'ALL' OR pointCode = :pointCode) ORDER BY createdAt DESC")
