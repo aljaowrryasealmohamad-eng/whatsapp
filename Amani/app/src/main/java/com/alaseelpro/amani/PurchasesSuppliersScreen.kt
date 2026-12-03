@@ -235,6 +235,7 @@ private fun PurchaseInvoiceDialog(
     var productMenu by remember { mutableStateOf(false) }
     var quantity by remember { mutableStateOf("1") }
     var unitCost by remember { mutableStateOf("") }
+    var updateSellingPrice by remember { mutableStateOf(false) }
     var discount by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.discount?.toString() ?: "0") }
     var payment by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.paymentMethod ?: "CASH") }
     var lines by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.items ?: emptyList()) }
@@ -325,9 +326,22 @@ private fun PurchaseInvoiceDialog(
                         }
                     }
                 }
+                productId?.let { id ->
+                    products.firstOrNull { it.productId == id }?.let { selected ->
+                        Text(
+                            "التكلفة الحالية: ${fmt(selected.costPrice)} | سعر البيع الحالي: ${fmt(selected.price)} ر.س",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
                     OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = updateSellingPrice, onCheckedChange = { updateSellingPrice = it })
+                    Text("تحديث سعر البيع للعميل أيضاً؟", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = {
                     val q = quantity.toIntOrNull()
@@ -336,8 +350,8 @@ private fun PurchaseInvoiceDialog(
                         error = "أدخل اسم الصنف والكمية وسعر التكلفة بشكل صحيح"
                     } else {
                         lines = lines + PurchaseItemEntity(purchaseUuid = "pending", productId = productId,
-                            itemName = itemName.trim(), quantity = q, unitCost = cost, lineTotal = q * cost)
-                        itemName = ""; productId = null; quantity = "1"; unitCost = ""; error = null
+                            itemName = itemName.trim(), quantity = q, unitCost = cost, lineTotal = q * cost, updateSellingPrice = updateSellingPrice)
+                        itemName = ""; productId = null; quantity = "1"; unitCost = ""; updateSellingPrice = false; error = null
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("إضافة بند للفاتورة") }
                 if (lines.isNotEmpty()) {
