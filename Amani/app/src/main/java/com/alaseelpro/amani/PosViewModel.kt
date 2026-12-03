@@ -48,6 +48,9 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     private fun schedulePersistentDatabaseBackup() {
         if (BuildConfig.IS_BRANCH_APP) return
         viewModelScope.launch(Dispatchers.IO) {
+            if (DatabaseBackupManager.hasAllFilesAccess()) {
+                DatabaseBackupManager.autoSyncToFixedFile(getApplication())
+            }
             if (DatabaseBackupManager.hasPersistentTree(getApplication())) {
                 DatabaseBackupManager.syncToPersistentMasterFile(getApplication())
             }
