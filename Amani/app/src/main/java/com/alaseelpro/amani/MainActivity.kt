@@ -233,7 +233,7 @@ private fun MainAppContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (BuildConfig.IS_BRANCH_APP) {
-                                Text("فرع \${settings?.pointCode.orEmpty()}", style = MaterialTheme.typography.titleLarge)
+                                Text("فرع ${settings?.pointCode.orEmpty()}", style = MaterialTheme.typography.titleLarge)
                                 Spacer(Modifier.weight(1f))
                                 Text(
                                     "فواتير معلقة: $pendingInvoiceSyncCount",
