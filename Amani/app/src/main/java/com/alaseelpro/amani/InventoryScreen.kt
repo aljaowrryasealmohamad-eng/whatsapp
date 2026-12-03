@@ -29,10 +29,11 @@ import java.util.UUID
 import java.util.Locale
 
 @Composable
-fun InventoryScreen(viewModel: PosViewModel) {
+fun InventoryScreen(viewModel: PosViewModel, initialSection: Int = 0) {
     val settings by viewModel.settings.collectAsState()
     val showPurchasesTab = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
-    var selectedSection by remember { mutableIntStateOf(0) }
+    var selectedSection by remember { mutableIntStateOf(initialSection) }
+    LaunchedEffect(initialSection) { selectedSection = initialSection }
     LaunchedEffect(showPurchasesTab) { if (!showPurchasesTab) selectedSection = 0 }
     Column(Modifier.fillMaxSize()) {
         if (showPurchasesTab) {
