@@ -198,7 +198,7 @@ abstract class PosDao {
         if (com.alaseelpro.amani.BuildConfig.IS_BRANCH_APP) {
             val payloadItems = org.json.JSONArray().apply {
                 items.forEach { item -> put(org.json.JSONObject().put("itemUuid", item.itemUuid).put("productId", item.productId)
-                    .put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal)) }
+                    .put("itemName", item.itemName).put("quantity", item.quantity).put("unitCost", item.unitCost).put("lineTotal", item.lineTotal).put("updateSellingPrice", item.updateSellingPrice)) }
             }
             val supplierJson = org.json.JSONObject().put("name", supplier.name).put("phone", supplier.phone).put("notes", supplier.notes)
             insertOutbox(SyncOutboxEntity(entityType = "PURCHASE_UPDATE_PUSH", entityUuid = purchase.purchaseUuid,
