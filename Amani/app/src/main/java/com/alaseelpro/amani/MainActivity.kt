@@ -50,11 +50,17 @@ class MainActivity : ComponentActivity() {
             val localDb = getDatabasePath("arjwan_alkhair_pos.db")
             if (!localDb.isFile || localDb.length() == 0L) {
                 if (allFilesAccess.value) {
-                    val restored = runBlocking(Dispatchers.IO) {
-                        DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                    val restoreResult = runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                        }
                     }
                     databaseReady.value = true
-                    if (restored) restoreNotice.value = "تم التعرّف على ملف قاعدة البيانات السابق واستعادة سجلاتك تلقائياً ✓"
+                    if (restoreResult.getOrDefault(false)) {
+                        restoreNotice.value = "تم التعرّف على ملف قاعدة البيانات السابق واستعادة سجلاتك تلقائياً ✓"
+                    } else if (restoreResult.isFailure) {
+                        restoreNotice.value = "تعذرت الاستعادة التلقائية؛ لم يتم استبدال أي قاعدة بيانات موجودة."
+                    }
                 } else {
                     // Do not let Room create a new empty database before the user has had a chance to restore.
                     databaseReady.value = false
@@ -82,11 +88,15 @@ class MainActivity : ComponentActivity() {
         if (granted && !databaseReady.value && !restoreCheckRunning) {
             restoreCheckRunning = true
             lifecycleScope.launch {
-                val restored = withContext(Dispatchers.IO) {
-                    DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                val restoreResult = runCatching {
+                    withContext(Dispatchers.IO) {
+                        DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                    }
                 }
-                if (restored) {
+                if (restoreResult.getOrDefault(false)) {
                     restoreNotice.value = "تم التعرّف على ملف قاعدة البيانات السابق واستعادة سجلاتك تلقائياً ✓"
+                } else if (restoreResult.isFailure) {
+                    restoreNotice.value = "تعذرت الاستعادة التلقائية؛ لم يتم استبدال أي قاعدة بيانات موجودة."
                 }
                 databaseReady.value = true
                 restoreCheckRunning = false
