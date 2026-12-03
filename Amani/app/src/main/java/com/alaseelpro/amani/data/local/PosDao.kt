@@ -21,6 +21,21 @@ data class PurchaseWithItems(@Embedded val purchase: PurchaseEntity, @Relation(p
 
 @Dao
 abstract class PosDao {
+
+    @Query("SELECT * FROM InvoiceEntity WHERE createdAt >= :startInclusive AND createdAt < :endExclusive ORDER BY createdAt DESC")
+    abstract suspend fun getInvoicesBetween(startInclusive: Long, endExclusive: Long): List<InvoiceEntity>
+
+    @Query("SELECT * FROM InvoiceItemEntity")
+    abstract suspend fun getAllInvoiceItemsOnce(): List<InvoiceItemEntity>
+
+    @Query("SELECT * FROM purchases ORDER BY createdAt DESC")
+    abstract suspend fun getAllPurchasesOnce(): List<PurchaseEntity>
+
+    @Query("SELECT * FROM supplier_ledger ORDER BY createdAt DESC")
+    abstract suspend fun getAllSupplierLedgerOnce(): List<SupplierLedgerEntity>
+
+    @Query("SELECT * FROM branches ORDER BY pointCode")
+    abstract suspend fun getAllBranchesOnce(): List<BranchEntity>
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertInvoice(invoice: InvoiceEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) abstract suspend fun insertSupplier(supplier: SupplierEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertSupplierIfMissing(supplier: SupplierEntity): Long
