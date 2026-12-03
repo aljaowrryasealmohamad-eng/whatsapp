@@ -340,7 +340,7 @@ private fun PurchaseInvoiceDialog(
                     OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = updateSellingPrice, onCheckedChange = { updateSellingPrice = it })
+                    Checkbox(checked = updateSellingPrice, onCheckedChange = { checked -> updateSellingPrice = checked; lines = lines.map { it.copy(updateSellingPrice = checked) } })
                     Text("تحديث سعر البيع للعميل أيضاً؟", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = {
