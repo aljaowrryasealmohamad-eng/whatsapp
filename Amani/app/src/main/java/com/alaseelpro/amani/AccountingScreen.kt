@@ -1,0 +1,339 @@
+package com.alaseelpro.amani
+
+import android.app.DatePickerDialog
+import android.os.Environment
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.alaseelpro.amani.data.backup.DatabaseBackupManager
+import com.alaseelpro.amani.data.local.*
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class AccountingArchiveRow(val type: String, val reference: String, val title: String,
+    val method: String, val amount: Double, val date: Long, val reportRef: String? = null)
+
+@Composable
+fun AccountingScreen() {
+    val context = LocalContext.current
+    val dao = remember { PosDatabase.getInstance(context).posDao() }
+    val scope = rememberCoroutineScope()
+    val settings by dao.observeSettings().collectAsState(initial = null)
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var rangeName by rememberSaveable { mutableStateOf("الشهر") }
+    var fromMs by rememberSaveable { mutableLongStateOf(AccountingAnalyticsEngine.monthRange().first) }
+    var toMs by rememberSaveable { mutableLongStateOf(AccountingAnalyticsEngine.monthRange().second) }
+    var branch by rememberSaveable { mutableStateOf("ALL") }
+    var branchCodes by remember { mutableStateOf(listOf<String>()) }
+    var snapshot by remember { mutableStateOf<AccountingSnapshot?>(null) }
+    var archive by remember { mutableStateOf(listOf<AccountingArchiveRow>()) }
+    var expenseDialog by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var archiveType by rememberSaveable { mutableStateOf("ALL") }
+    var archivePayment by rememberSaveable { mutableStateOf("ALL") }
+    var archiveSearch by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { branchCodes = withContext(Dispatchers.IO) { dao.getAllBranchesOnce().map { it.pointCode }.distinct().sorted() } }
+    LaunchedEffect(fromMs, toMs, branch) {
+        snapshot = runCatching { withContext(Dispatchers.IO) { AccountingAnalyticsEngine.calculate(dao, fromMs, toMs, branch) } }.getOrNull()
+        archive = withContext(Dispatchers.IO) {
+            val invoices = dao.getInvoicesBetween(fromMs, toMs).filter { branch == "ALL" || it.pointCode == branch }
+            val purchases = dao.getPurchasesBetween(fromMs, toMs, branch)
+            val expenses = dao.getExpensesBetween(fromMs, toMs, branch)
+            val customers = dao.getAllCustomerLedgerOnce().filter { it.createdAt >= fromMs && it.createdAt < toMs }
+            val suppliers = dao.getAllSupplierLedgerOnce().filter { it.createdAt >= fromMs && it.createdAt < toMs }
+            val issued = dao.getAllIssuedReportsOnce().filter { it.issuedAt >= fromMs && it.issuedAt < toMs }
+            buildList {
+                invoices.forEach { add(AccountingArchiveRow("SALES", it.invoiceNumber, it.customerName, it.paymentMethod, it.total, it.createdAt)) }
+                purchases.forEach { add(AccountingArchiveRow("PURCHASES", it.purchaseNumber, it.supplierName, it.paymentMethod, it.total, it.createdAt)) }
+                customers.forEach { add(AccountingArchiveRow("RECEIPT", it.ledgerId, it.description, it.paymentMethod ?: "ALL", it.credit, it.createdAt)) }
+                suppliers.forEach { add(AccountingArchiveRow("PAYMENT", it.ledgerId, it.description, "ALL", it.paidToSupplier, it.createdAt)) }
+                expenses.forEach { add(AccountingArchiveRow("EXPENSES", it.expenseRef, it.category + " - " + it.note, it.paymentMethod, it.amount, it.createdAt)) }
+                issued.forEach { add(AccountingArchiveRow("REPORT", it.reportRef, it.title, "ALL", it.summaryAmount, it.issuedAt, it.reportRef)) }
+            }.sortedByDescending { it.date }
+        }
+    }
+
+    fun pickDate(initial: Long, callback: (Long) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = initial }
+        DatePickerDialog(context, { _, y, m, d ->
+            val selected = Calendar.getInstance().apply { set(y, m, d, 0, 0, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+            callback(selected)
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let { raw ->
+            val ref = Regex("REF:([^|]+)").find(raw)?.groupValues?.getOrNull(1) ?: raw
+            archiveSearch = ref
+            val found = archive.firstOrNull { it.reference.equals(ref, true) }
+            message = if (found == null) "لم يُعثر على سجل مطابق" else "تم العثور على " + found.title + " — " + found.reference
+            if (found?.reportRef != null) {
+                val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + found.reportRef + ".pdf")
+                if (pdf.exists()) runCatching { AccountingReportPdfHelper.preview(context, pdf) }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("المحاسبة والتقارير والأرشيف المرجعي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("اليوم", "الأسبوع", "الشهر").forEach { label ->
+                FilterChip(rangeName == label, {
+                    rangeName = label
+                    val r = when (label) {
+                        "اليوم" -> AccountingAnalyticsEngine.dayRange()
+                        "الأسبوع" -> AccountingAnalyticsEngine.weekRange()
+                        else -> AccountingAnalyticsEngine.monthRange()
+                    }
+                    fromMs = r.first; toMs = r.second
+                }, label = { Text(label) })
+            }
+            FilterChip(rangeName == "مخصصة", { rangeName = "مخصصة" }, label = { Text("مخصصة") })
+        }
+        if (rangeName == "مخصصة") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { pickDate(fromMs) { fromMs = it } }) { Text("من: " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(fromMs))) }
+                OutlinedButton(onClick = { pickDate(toMs) { toMs = it + 86_400_000L } }) { Text("إلى: " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(toMs - 1))) }
+            }
+        }
+        var branchMenu by remember { mutableStateOf(false) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                OutlinedButton(onClick = { branchMenu = true }) { Text(if (branch == "ALL") "كل الفروع" else branch) }
+                DropdownMenu(branchMenu, { branchMenu = false }) {
+                    (listOf("ALL") + branchCodes).distinct().forEach { code ->
+                        DropdownMenuItem(text = { Text(if (code == "ALL") "كل الفروع" else code) }, onClick = { branch = code; branchMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = { expenseDialog = true }) { Text("+ تسجيل مصروف") }
+        }
+        TabRow(selectedTabIndex = tab, scrollable = true) {
+            listOf("المتابعة", "الميزانية", "تقارير PDF", "التنبؤ والركود", "السجلات").forEachIndexed { i, title ->
+                Tab(tab == i, { tab = i }, text = { Text(title, maxLines = 1) })
+            }
+        }
+        when (tab) {
+            0 -> snapshot?.let { AccountingDashboard(it) } ?: AccountingLoading()
+            1 -> snapshot?.let { AccountingBalance(it, settings?.openingCapital ?: 0.0) } ?: AccountingLoading()
+            2 -> AccountingReports(fromMs, toMs, branch, busy, { busy = it }, { message = it })
+            3 -> snapshot?.let { AccountingForecast(it) } ?: AccountingLoading()
+            else -> AccountingArchive(archive, archiveType, { archiveType = it }, archivePayment, { archivePayment = it },
+                archiveSearch, { archiveSearch = it }, { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("امسح الرمز المرجعي").setBeepEnabled(false)) },
+                { ref ->
+                    val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + ref + ".pdf")
+                    if (pdf.exists()) runCatching { AccountingReportPdfHelper.preview(context, pdf) }.onFailure { message = it.message }
+                    else message = "ملف التقرير غير موجود"
+                })
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+    }
+    if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
+        scope.launch {
+            busy = true
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val ref = "EXP-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
+                    dao.insertExpense(ExpenseEntity(expenseRef = ref, pointCode = settings?.pointCode ?: "P01",
+                        category = category, note = note, amount = amount, paymentMethod = method, createdAt = now))
+                    runCatching { DatabaseBackupManager.autoSyncToFixedFile(context.applicationContext).getOrThrow() }
+                }
+            }.onSuccess { message = "تم حفظ المصروف" }.onFailure { message = it.message ?: "تعذر حفظ المصروف" }
+            busy = false; expenseDialog = false
+        }
+    }
+}
+
+@Composable private fun AccountingLoading() { Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+
+@Composable private fun AccountingKpi(label: String, value: Double, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    Card(modifier) { Column(Modifier.padding(9.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(String.format(Locale.US, "%,.2f", value), color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+    } }
+}
+
+@Composable private fun AccountingDashboard(s: AccountingSnapshot) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AccountingKpi("المبيعات", s.sales, Modifier.weight(1f))
+            AccountingKpi("صافي الربح", s.netProfit, Modifier.weight(1f), if (s.netProfit < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AccountingKpi("المصروفات", s.expenses, Modifier.weight(1f))
+            AccountingKpi("تكلفة البضاعة", s.costOfGoods, Modifier.weight(1f))
+        }
+        Text("المبيعات والمصروفات والربح", fontWeight = FontWeight.Bold)
+        Canvas(Modifier.fillMaxWidth().height(120.dp).padding(6.dp)) {
+            val vals = listOf(s.sales, s.expenses, s.netProfit.coerceAtLeast(0.0)); val max = (vals.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+            vals.forEachIndexed { i, v ->
+                val h = size.height * (v / max).toFloat()
+                drawRect(listOf(Color(0xFF168577), Color(0xFFD18B32), Color(0xFF4A78B8))[i],
+                    androidx.compose.ui.geometry.Offset(i * size.width / 3f + 18f, size.height - h),
+                    androidx.compose.ui.geometry.Size(size.width / 5f, h))
+            }
+        }
+        Text("السيولة والذمم", fontWeight = FontWeight.Bold)
+        Canvas(Modifier.size(120.dp).align(Alignment.CenterHorizontally)) {
+            val vals = listOf(s.cash, s.bank, s.customerReceivables, s.supplierPayables).map { it.coerceAtLeast(0.0) }
+            val total = vals.sum().coerceAtLeast(1.0); val colors = listOf(Color(0xFF168577), Color(0xFF4A78B8), Color(0xFFD18B32), Color(0xFF9B6BB0))
+            var start = -90f
+            vals.forEachIndexed { i, v -> val sweep = (v / total * 360.0).toFloat(); drawArc(colors[i], start, sweep, false, style = Stroke(width = 25.dp.toPx())); start += sweep }
+        }
+        Text("الصندوق: " + s.cash + " | البنك: " + s.bank + " | العملاء: " + s.customerReceivables + " | الموردون: " + s.supplierPayables, style = MaterialTheme.typography.bodySmall)
+        Text("ضريبة المخرجات: " + s.vatCollected + " ر.س", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable private fun AccountingBalance(s: AccountingSnapshot, capital: Double) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("الأصول = الالتزامات + حقوق الملكية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("الأصول: " + s.assets + " ر.س")
+        Text("الالتزامات: " + s.liabilities + " ر.س")
+        Text("حقوق الملكية (رأس المال " + capital + " + نتيجة الفترة): " + s.equity + " ر.س")
+        Text("فرق التوازن: " + s.balanceGap + " ر.س", color = if (kotlin.math.abs(s.balanceGap) < 0.01) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+            val total = (s.assets + s.liabilities + s.equity).coerceAtLeast(1.0); val first = size.width * (s.assets / total).toFloat()
+            drawRect(Color(0xFF168577), size = androidx.compose.ui.geometry.Size(first, size.height))
+            drawRect(Color(0xFF4A78B8), topLeft = androidx.compose.ui.geometry.Offset(first, 0f), size = androidx.compose.ui.geometry.Size(size.width - first, size.height))
+        }
+        listOf("الصندوق" to s.cash, "البنك" to s.bank, "ذمم العملاء" to s.customerReceivables, "المخزون بالتكلفة" to s.inventoryAtCost,
+            "ذمم الموردين" to -s.supplierPayables, "ضريبة المخرجات" to -s.vatCollected, "حقوق الملكية" to s.equity).forEach {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(it.first); Text(String.format(Locale.US, "%,.2f", it.second)) }
+        }
+    }
+}
+
+@Composable private fun AccountingReports(from: Long, to: Long, branch: String, busy: Boolean, setBusy: (Boolean) -> Unit, message: (String) -> Unit) {
+    val context = LocalContext.current; val dao = remember { PosDatabase.getInstance(context).posDao() }; val scope = rememberCoroutineScope()
+    val types = listOf("SALES" to "المبيعات", "PURCHASES" to "المشتريات", "DEBTS" to "مديونية العملاء والموردين",
+        "EXPENSES" to "المصروفات والأرباح", "BALANCE" to "الميزانية العمومية", "VAT" to "ضريبة القيمة المضافة")
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("الفترة والفرع المحددان يطبّقان على التقارير الستة.", style = MaterialTheme.typography.bodySmall)
+        types.forEach { item ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.second, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Button(enabled = !busy, onClick = {
+                        scope.launch {
+                            setBusy(true)
+                            runCatching { AccountingReportPdfHelper.save(context, dao, item.first, from, to, branch) }
+                                .onSuccess { file -> message("تم حفظ " + file.name); runCatching { AccountingReportPdfHelper.preview(context, file) } }
+                                .onFailure { message(it.message ?: "تعذر إنشاء التقرير") }
+                            setBusy(false)
+                        }
+                    }) { Text("معاينة / حفظ") }
+                    TextButton(enabled = !busy, onClick = {
+                        scope.launch {
+                            setBusy(true)
+                            runCatching { AccountingReportPdfHelper.save(context, dao, item.first, from, to, branch) }
+                                .onSuccess { AccountingReportPdfHelper.share(context, it); message("تم تجهيز التقرير للمشاركة") }
+                                .onFailure { message(it.message ?: "تعذرت المشاركة") }
+                            setBusy(false)
+                        }
+                    }) { Text("مشاركة") }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AccountingForecast(s: AccountingSnapshot) {
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Text("مؤشرات الركود والنواقص من بيانات الجهاز", fontWeight = FontWeight.Bold)
+        Text("نتيجة الفترة الحالية: " + s.netProfit + " ر.س — هامش صافي الربح: " + String.format(Locale.US, "%.1f", s.marginPercent) + "%")
+        Text("أصناف تحتاج إعادة طلب (" + s.lowStockProducts.size + ")", fontWeight = FontWeight.Bold)
+        s.lowStockProducts.take(40).forEach { Text("• " + it, style = MaterialTheme.typography.bodySmall) }
+        Text("أصناف راكدة لأكثر من 14 يوماً وقيمة مخزونها بالتكلفة", fontWeight = FontWeight.Bold)
+        s.staleProducts.take(40).forEach { Text("• " + it.first + " — " + String.format(Locale.US, "%,.2f", it.second) + " ر.س", style = MaterialTheme.typography.bodySmall) }
+        Text("لا تتوفر حالياً سلسلة زمنية كافية لتوقع نفاد الأصناف أو المبيعات؛ هذه مؤشرات محلية وصفية وليست تنبؤاً إحصائياً.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable private fun AccountingArchive(rows: List<AccountingArchiveRow>, type: String, setType: (String) -> Unit,
+    payment: String, setPayment: (String) -> Unit, search: String, setSearch: (String) -> Unit,
+    scan: () -> Unit, openReport: (String) -> Unit) {
+    val types = listOf("ALL" to "الكل", "SALES" to "مبيعات", "PURCHASES" to "مشتريات", "RECEIPT" to "قبض", "PAYMENT" to "صرف", "EXPENSES" to "مصروفات", "REPORT" to "تقارير")
+    val filtered = rows.filter { (type == "ALL" || it.type == type) && (payment == "ALL" || it.method == payment) &&
+        (search.isBlank() || it.reference.contains(search, true) || it.title.contains(search, true)) }
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(search, setSearch, Modifier.fillMaxWidth(), singleLine = true, label = { Text("بحث بالرقم المرجعي") },
+            trailingIcon = { IconButton(onClick = scan) { Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح QR مرجعي") } })
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { types.forEach { FilterChip(type == it.first, { setType(it.first) }, label = { Text(it.second) }) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            listOf("ALL" to "الكل", "CASH" to "نقدي", "CARD" to "شبكة", "CREDIT" to "آجل").forEach { FilterChip(payment == it.first, { setPayment(it.first) }, label = { Text(it.second) }) }
+        }
+        Text("عدد السجلات: " + filtered.size, style = MaterialTheme.typography.labelSmall)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            items(filtered, key = { it.type + it.reference }) { row ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.reference, fontWeight = FontWeight.Bold)
+                            Text(row.title, style = MaterialTheme.typography.bodySmall)
+                            Text(row.type + " • " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(row.date)) + " • " + row.method, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(String.format(Locale.US, "%,.2f", row.amount), fontWeight = FontWeight.Bold)
+                        row.reportRef?.let { TextButton(onClick = { openReport(it) }) { Text("PDF") } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AccountingExpenseDialog(onDismiss: () -> Unit, onSave: (String, String, Double, String) -> Unit) {
+    var category by remember { mutableStateOf("إيجار المحل") }; var note by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }; var method by remember { mutableStateOf("CASH") }; var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("تسجيل مصروف تشغيلي") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(category) }
+                    DropdownMenu(expanded, { expanded = false }) {
+                        listOf("إيجار المحل", "كهرباء ومياه", "رواتب", "نقل وتوصيل", "صيانة ونثريات").forEach {
+                            DropdownMenuItem(text = { Text(it) }, onClick = { category = it; expanded = false })
+                        }
+                    }
+                }
+                OutlinedTextField(note, { note = it }, label = { Text("البيان") })
+                OutlinedTextField(amount, { amount = it }, label = { Text("المبلغ") })
+                Row { FilterChip(method == "CASH", { method = "CASH" }, label = { Text("نقدي") }); FilterChip(method == "CARD", { method = "CARD" }, label = { Text("شبكة") }) }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { Button(onClick = {
+            val n = amount.toDoubleOrNull()
+            if (note.isBlank() || n == null || !n.isFinite() || n <= 0.0) error = "أدخل البيان والمبلغ بشكل صحيح"
+            else onSave(category, note.trim(), n, method)
+        }) { Text("حفظ المصروف") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
