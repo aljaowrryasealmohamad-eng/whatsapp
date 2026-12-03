@@ -38,6 +38,113 @@ object DatabaseBackupManager {
     fun isValidSqliteHeader(bytes: ByteArray): Boolean =
         bytes.size >= sqliteHeader.size && sqliteHeader.indices.all { bytes[it] == sqliteHeader[it] }
 
+    fun getFixedMasterDbFile(): File {
+        val docs = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        val dir = File(docs, "ArjwanAlkhair")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, MASTER_FILE_NAME)
+    }
+
+    fun hasAllFilesAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+
+    private fun isValidSqliteFile(file: File): Boolean {
+        if (!file.isFile || file.length() <= sqliteHeader.size) return false
+        val header = ByteArray(sqliteHeader.size)
+        FileInputStream(file).use { input ->
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count < 0) break
+                offset += count
+            }
+            if (offset != header.size || !isValidSqliteHeader(header)) return false
+        }
+        return runCatching {
+            SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { candidate ->
+                candidate.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    suspend fun autoRestoreIfFreshInstall(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (BuildConfig.IS_BRANCH_APP || !hasAllFilesAccess()) return@withContext false
+        backupMutex.withLock {
+            val appContext = context.applicationContext
+            val databaseFile = appContext.getDatabasePath(DATABASE_FILE_NAME)
+            if (databaseFile.isFile && databaseFile.length() > 0L) return@withLock false
+            val source = getFixedMasterDbFile()
+            if (!isValidSqliteFile(source)) return@withLock false
+
+            val parent = databaseFile.parentFile ?: return@withLock false
+            check(parent.exists() || parent.mkdirs()) { "تعذر إنشاء مجلد قاعدة البيانات الداخلية" }
+            val staging = File(parent, "$DATABASE_FILE_NAME.restore.tmp")
+            try {
+                PosDatabase.closeAndResetInstance()
+                FileInputStream(source).use { input ->
+                    FileOutputStream(staging).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                check(isValidSqliteFile(staging)) { "تعذر التحقق من سلامة نسخة قاعدة البيانات المستعادة" }
+                appContext.getDatabasePath("$DATABASE_FILE_NAME-wal").delete()
+                appContext.getDatabasePath("$DATABASE_FILE_NAME-shm").delete()
+                appContext.getDatabasePath("$DATABASE_FILE_NAME-journal").delete()
+                if (databaseFile.exists()) check(databaseFile.delete()) { "تعذر إزالة ملف قاعدة البيانات الفارغ" }
+                check(staging.renameTo(databaseFile)) { "تعذر نقل قاعدة البيانات المستعادة إلى مسارها الداخلي" }
+                true
+            } finally {
+                staging.delete()
+            }
+        }
+    }
+
+    suspend fun autoSyncToFixedFile(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(!BuildConfig.IS_BRANCH_APP) { "الحفظ الدائم متاح في التطبيق الرئيسي فقط" }
+            check(hasAllFilesAccess()) { "يلزم تفعيل إذن الوصول إلى جميع الملفات" }
+            backupMutex.withLock {
+                val appContext = context.applicationContext
+                val source = checkpointDatabase(appContext)
+                val target = getFixedMasterDbFile()
+                val parent = target.parentFile ?: error("تعذر تحديد مجلد الحفظ الدائم")
+                check(parent.exists() || parent.mkdirs()) { "تعذر إنشاء مجلد الحفظ الدائم" }
+                val temp = File(parent, "$MASTER_FILE_NAME.tmp")
+                val previous = File(parent, "$MASTER_FILE_NAME.previous.tmp")
+                temp.delete()
+                previous.delete()
+                try {
+                    FileInputStream(source).use { input ->
+                        FileOutputStream(temp).use { output ->
+                            input.copyTo(output)
+                            output.flush()
+                            output.fd.sync()
+                        }
+                    }
+                    check(isValidSqliteFile(temp)) { "نسخة قاعدة البيانات المؤقتة غير سليمة" }
+                    if (target.exists()) {
+                        check(target.renameTo(previous)) { "تعذر تجهيز النسخة الدائمة السابقة للاستبدال" }
+                    }
+                    if (!temp.renameTo(target)) {
+                        if (previous.exists()) previous.renameTo(target)
+                        error("تعذر تثبيت ملف قاعدة البيانات الدائم")
+                    }
+                    previous.delete()
+                    preferences(appContext).edit().putLong(PREF_LAST_UPDATED, System.currentTimeMillis()).apply()
+                    MASTER_FILE_NAME
+                } finally {
+                    temp.delete()
+                    if (previous.exists() && !target.exists()) previous.renameTo(target)
+                    previous.delete()
+                }
+            }
+        }
+    }
+
     fun savePersistentTreeUri(context: Context, uri: Uri) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         context.contentResolver.takePersistableUriPermission(uri, flags)
