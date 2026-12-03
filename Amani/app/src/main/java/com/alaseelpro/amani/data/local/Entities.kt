@@ -54,7 +54,8 @@ data class InvoiceEntity(
 data class InvoiceItemEntity(
     @PrimaryKey val itemUuid: String = UUID.randomUUID().toString(),
     val invoiceUuid: String, val itemName: String, val quantity: Double,
-    val unitPrice: Double, val lineTotal: Double, val productId: String? = null
+    val unitPrice: Double, val lineTotal: Double, val productId: String? = null,
+    @ColumnInfo(defaultValue = "0") val unitCostAtSale: Double = 0.0
 )
 
 @Entity
