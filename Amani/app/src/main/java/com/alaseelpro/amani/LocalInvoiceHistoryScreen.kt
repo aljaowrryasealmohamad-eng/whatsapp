@@ -155,7 +155,7 @@ fun LocalInvoiceHistoryScreen(viewModel: PosViewModel) {
                                             subtotal = invoice.subtotal,
                                             total = invoice.total,
                                             footerText = settings?.footerText.orEmpty(),
-                                            qrPayload = invoice.qrPayload ?: "${invoice.invoiceNumber}|${invoice.total}",
+                                            qrPayload = invoice.qrPayload ?: ("REF:INV-" + invoice.invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(invoice.createdAt))),
                                             paperWidthMm = settings?.paperWidthMm ?: 58,
                                              storeAddress = settings?.storeAddress.orEmpty(),
                                              storeLogoPath = settings?.storeLogoPath.orEmpty()
