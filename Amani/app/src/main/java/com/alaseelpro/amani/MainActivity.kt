@@ -221,7 +221,23 @@ private fun MainAppContent(
             CircularProgressIndicator()
         }
     } else if (BuildConfig.IS_BRANCH_APP && !branchPaired) {
-        BranchPairingScreen(vm)
+        Scaffold(
+            topBar = {
+                Surface(tonalElevation = 2.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("إعداد وربط الفرع", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = { botOpen = true }) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "المساعد الذكي", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) { BranchPairingScreen(vm) }
+        }
     } else {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
