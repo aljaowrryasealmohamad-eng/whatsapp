@@ -595,7 +595,8 @@ abstract class PosDao {
                 quantity = line.quantity,
                 unitPrice = line.unitPrice,
                 lineTotal = line.quantity * line.unitPrice,
-                productId = line.productId
+                productId = line.productId,
+                unitCostAtSale = line.productId?.let { getProductById(it)?.costPrice } ?: 0.0
             )
         }
         val ledger = if (balanceDelta > 0.0) CustomerLedgerEntity(
@@ -614,7 +615,8 @@ abstract class PosDao {
                     .put("quantity", item.quantity)
                     .put("unitPrice", item.unitPrice)
                     .put("lineTotal", item.lineTotal)
-                    .put("productId", item.productId))
+                    .put("productId", item.productId)
+                    .put("unitCostAtSale", item.unitCostAtSale))
             }
         }
         val outbox = SyncOutboxEntity(
