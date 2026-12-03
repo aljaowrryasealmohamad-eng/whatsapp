@@ -217,6 +217,11 @@ fun AccountingScreen() {
             AccountingKpi("تكلفة البضاعة", s.costOfGoods, Modifier.weight(1f))
         }
         Text("مقارنة الأداء المالي", fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            listOf(s.sales, s.costOfGoods, s.expenses, s.netProfit).forEachIndexed { index, value ->
+                Text(String.format(Locale.US, "%.0f", value), color = colors[index], fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+            }
+        }
         Canvas(Modifier.fillMaxWidth().height(200.dp)) {
             val values = listOf(s.sales, s.costOfGoods, s.expenses, s.netProfit).map { it.coerceAtLeast(0.0) }
             val maxValue = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
@@ -241,7 +246,6 @@ fun AccountingScreen() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("●", color = colors[i])
                     Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    Text(String.format(Locale.US, "%.0f", listOf(s.sales, s.costOfGoods, s.expenses, s.netProfit)[i]), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -290,6 +294,10 @@ fun AccountingScreen() {
     val segmentColors = listOf(Color(0xFF168577), Color(0xFF4A78B8), Color(0xFFD18B32), Color(0xFFE05252), Color(0xFF23395B))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("الأصول والالتزامات وحقوق الملكية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Text(String.format(Locale.US, "%.0f", s.assets), color = Color(0xFF168577), fontWeight = FontWeight.Bold)
+            Text(String.format(Locale.US, "%.0f", liabilities + equity), color = Color(0xFF23395B), fontWeight = FontWeight.Bold)
+        }
         Canvas(Modifier.fillMaxWidth().height(200.dp)) {
             val bars = listOf(listOf(cashBank, customers, inventory), listOf(liabilities, equity))
             val maxTotal = bars.maxOf { it.sum() }.coerceAtLeast(1.0)
