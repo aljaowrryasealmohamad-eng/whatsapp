@@ -101,7 +101,9 @@ fun AccountingScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("المحاسبة والتقارير والأرشيف المرجعي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("اليوم", "الأسبوع", "الشهر").forEach { label ->
@@ -155,6 +157,8 @@ fun AccountingScreen() {
                 })
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+        }
     }
     if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
         scope.launch {
