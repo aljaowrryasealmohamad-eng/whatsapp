@@ -235,7 +235,8 @@ private fun PurchaseInvoiceDialog(
     var productMenu by remember { mutableStateOf(false) }
     var quantity by remember { mutableStateOf("1") }
     var unitCost by remember { mutableStateOf("") }
-    var updateSellingPrice by remember { mutableStateOf(false) }
+    var sellingPrice by remember { mutableStateOf("") }
+    var selectedProductSalePrice by remember { mutableStateOf<Double?>(null) }
     var discount by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.discount?.toString() ?: "0") }
     var payment by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.paymentMethod ?: "CASH") }
     var lines by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.items ?: emptyList()) }
@@ -321,6 +322,8 @@ private fun PurchaseInvoiceDialog(
                                 itemName = product.name
                                 productId = product.productId
                                 unitCost = if (product.costPrice > 0.0) product.costPrice.toString() else ""
+                                sellingPrice = product.price.takeIf { it > 0.0 }?.toString().orEmpty()
+                                selectedProductSalePrice = product.price
                                 productMenu = false
                             })
                         }
@@ -339,19 +342,38 @@ private fun PurchaseInvoiceDialog(
                     OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
                     OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = updateSellingPrice, onCheckedChange = { checked -> updateSellingPrice = checked; lines = lines.map { it.copy(updateSellingPrice = checked) } })
-                    Text("تحديث سعر البيع للعميل أيضاً؟", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
+                    OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
                 }
+                OutlinedTextField(
+                    sellingPrice,
+                    { sellingPrice = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("سعر البيع للعميل") },
+                    singleLine = true,
+                    supportingText = { Text("يُحدّث سعر البيع فقط عند إدخال قيمة مختلفة عن السعر الحالي؛ اتركه فارغاً للإبقاء على السعر السابق") }
+                )
                 OutlinedButton(onClick = {
                     val q = quantity.toIntOrNull()
                     val cost = unitCost.toDoubleOrNull()
                     if (itemName.isBlank() || q == null || q <= 0 || cost == null || !cost.isFinite() || cost < 0.0) {
                         error = "أدخل اسم الصنف والكمية وسعر التكلفة بشكل صحيح"
                     } else {
-                        lines = lines + PurchaseItemEntity(purchaseUuid = "pending", productId = productId,
-                            itemName = itemName.trim(), quantity = q, unitCost = cost, lineTotal = q * cost, updateSellingPrice = updateSellingPrice)
-                        itemName = ""; productId = null; quantity = "1"; unitCost = ""; updateSellingPrice = false; error = null
+                        val sale = sellingPrice.toDoubleOrNull()
+                        val updateSale = sale != null && sale.isFinite() && sale > 0.0 &&
+                            selectedProductSalePrice != null && kotlin.math.abs(sale - selectedProductSalePrice!!) > 0.000001
+                        lines = lines + PurchaseItemEntity(
+                            purchaseUuid = "pending",
+                            productId = productId,
+                            itemName = itemName.trim(),
+                            quantity = q,
+                            unitCost = cost,
+                            lineTotal = q * cost,
+                            updateSellingPrice = updateSale,
+                            sellingPrice = if (updateSale) sale!! else 0.0
+                        )
+                        itemName = ""; productId = null; quantity = "1"; unitCost = ""; sellingPrice = ""; selectedProductSalePrice = null; error = null
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("إضافة بند للفاتورة") }
                 if (lines.isNotEmpty()) {
