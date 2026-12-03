@@ -154,7 +154,8 @@ data class PurchaseItemEntity(
     val quantity: Int,
     val unitCost: Double,
     val lineTotal: Double,
-    @ColumnInfo(defaultValue = "0") val updateSellingPrice: Boolean = false
+    @ColumnInfo(defaultValue = "0") val updateSellingPrice: Boolean = false,
+    @ColumnInfo(defaultValue = "0.0") val sellingPrice: Double = 0.0
 )
 
 @Entity(
