@@ -115,6 +115,9 @@ object DatabaseBackupManager {
                 check(parent.exists() || parent.mkdirs()) { "تعذر إنشاء مجلد الحفظ الدائم" }
                 val temp = File(parent, "$MASTER_FILE_NAME.tmp")
                 val previous = File(parent, "$MASTER_FILE_NAME.previous.tmp")
+                check(!target.exists() || isValidSqliteFile(target)) {
+                    "ملف النسخة الدائمة موجود لكنه غير سليم؛ تم إيقاف الاستبدال لحماية بياناتك"
+                }
                 temp.delete()
                 previous.delete()
                 try {
