@@ -51,6 +51,21 @@ class LocalErpBotEngine(private val dao: PosDao) {
         val purchaseAllowed = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
         val isMainPoint = !BuildConfig.IS_BRANCH_APP && settings?.isMainPoint == true
 
+        if (!purchaseAllowed && has(q, "مورد", "موردين", "مشتريات", "مستحقات", "تكلفة الشراء", "سعر الشراء", "هامش الربح", "الربح التقديري")) {
+            return BotReply(
+                "بيانات المشتريات والموردين وتكلفة الشراء والأرباح التقديرية مقيدة بصلاحية الجوال الرئيسي، ولم يمنح هذا الفرع الإذن.",
+                actions("فتح المخزون" to BotActionTarget.OPEN_INVENTORY),
+                listOf("ملخص اليوم", "نواقص المخزون", "ديون العملاء")
+            )
+        }
+        if (!isMainPoint && has(q, "مبيعات الفروع", "مقارنة الفروع", "مقارنه الفروع")) {
+            return BotReply(
+                "مقارنة مبيعات الفروع متاحة من تطبيق الجوال الرئيسي فقط.",
+                actions("فتح الإعدادات" to BotActionTarget.OPEN_SETTINGS),
+                listOf("ملخص اليوم")
+            )
+        }
+
         if (has(q, "ملخص اليوم", "مبيعات اليوم", "كم بعنا", "اجمالي اليوم", "فواتير اليوم", "المبيعات اليوم")) {
             val (start, end) = todayRange()
             val invoices = dao.getInvoicesBetween(start, end)
