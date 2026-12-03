@@ -192,7 +192,7 @@ class DirectMainPointServer(
                     senderPointCode = settings.pointCode,
                     targetPointCode = receiver,
                     payloadJson = gson.toJson(mapOf(
-                        "products" to dao.getAllProductsOnce(),
+                        "products" to dao.getAllProductsOnce().map { product -> if (branch.allowPurchases) product else product.copy(costPrice = 0.0) },
                         "customers" to dao.getAllCustomersOnce(),
                         "allowPurchases" to branch.allowPurchases,
                         "storeName" to settings.storeName,
@@ -381,7 +381,8 @@ class DirectMainPointServer(
                 itemName = item.getString("itemName"),
                 quantity = item.getInt("quantity"),
                 unitCost = item.getDouble("unitCost"),
-                lineTotal = item.getDouble("lineTotal")
+                lineTotal = item.getDouble("lineTotal"),
+                updateSellingPrice = item.optBoolean("updateSellingPrice", false)
             )
         }
         if (isUpdate) {
