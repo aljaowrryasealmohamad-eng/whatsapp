@@ -29,7 +29,7 @@ import kotlin.math.ceil
 
 object AccountingReportPdfHelper {
     private val dateFmt = SimpleDateFormat("yyyy/MM/dd", Locale.US)
-    private val moneyFmt = java.text.DecimalFormat("#,##0.00")
+    private val moneyFmt = java.text.DecimalFormat("#,##0.00", java.text.DecimalFormatSymbols(Locale.US))
 
     suspend fun save(context: Context, dao: PosDao, type: String, fromMs: Long, toMs: Long, branch: String): File =
         withContext(Dispatchers.IO) {
@@ -90,9 +90,10 @@ object AccountingReportPdfHelper {
                 else -> Color.rgb(30, 130, 150)
             }
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            fun drawText(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false) {
+            fun drawText(canvas: Canvas, value: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false, align: Paint.Align = Paint.Align.LEFT) {
                 paint.color = color
                 paint.textSize = size
+                paint.textAlign = align
                 paint.typeface = if (bold) android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD) else android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
                 canvas.drawText(value, x, y, paint)
             }
