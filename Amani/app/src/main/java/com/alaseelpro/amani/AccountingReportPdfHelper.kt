@@ -137,16 +137,26 @@ object AccountingReportPdfHelper {
                 }
                 val subset = rows.drop(pageIndex * pageRows).take(pageRows)
                 val headers = listOf("المرجع / النوع", "الاسم / البيان", "التفصيل", "المبلغ (ر.س)")
-                val top = 230f
+                val top = 205f
                 paint.color = accent
                 canvas.drawRect(28f, top, 567f, top + 30f, paint)
-                val x = floatArrayOf(42f, 190f, 350f, 490f)
-                headers.forEachIndexed { index, header -> drawText(canvas, header, x[index], top + 20f, 10f, Color.WHITE, true) }
-                subset.forEachIndexed { index, row ->
-                    val y = top + 30f + index * 20f
-                    paint.color = if (index % 2 == 0) Color.rgb(246, 248, 251) else Color.WHITE
-                    canvas.drawRect(28f, y, 567f, y + 20f, paint)
-                    row.take(4).forEachIndexed { col, value -> drawText(canvas, value.take(25), x[col], y + 14f, 9f, Color.DKGRAY) }
+                val x = floatArrayOf(548f, 402f, 230f, 48f)
+                headers.forEachIndexed { index, header ->
+                    drawText(canvas, header, x[index], top + 20f, 10f, Color.WHITE, true,
+                        if (index == 3) Paint.Align.LEFT else Paint.Align.RIGHT)
+                }
+                if (rows.isEmpty()) {
+                    drawText(canvas, "لا توجد عمليات مسجلة في هذه الفترة", 297.5f, top + 58f, 12f, Color.DKGRAY, true, Paint.Align.CENTER)
+                } else {
+                    subset.forEachIndexed { index, row ->
+                        val y = top + 30f + index * 20f
+                        paint.color = if (index % 2 == 0) Color.rgb(246, 248, 251) else Color.WHITE
+                        canvas.drawRect(28f, y, 567f, y + 20f, paint)
+                        row.take(4).forEachIndexed { col, value ->
+                            drawText(canvas, value.take(25), x[col], y + 14f, 9f, Color.DKGRAY, false,
+                                if (col == 3) Paint.Align.LEFT else Paint.Align.RIGHT)
+                        }
+                    }
                 }
                 if (pageIndex == pageCount - 1) {
                     val left = (595f - 88f) / 2f
