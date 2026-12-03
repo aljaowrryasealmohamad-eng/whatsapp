@@ -305,7 +305,7 @@ class DirectMainPointServer(
             taxRate = data.optDouble("taxRate"),
             taxAmount = data.optDouble("taxAmount"),
             total = data.getDouble("total"),
-            qrPayload = null,
+            qrPayload = data.optString("qrPayload").takeIf { it.isNotBlank() && it != "null" },
             createdAt = data.optLong("createdAt", packet.createdAt),
             syncStatus = "SYNCED"
         )
