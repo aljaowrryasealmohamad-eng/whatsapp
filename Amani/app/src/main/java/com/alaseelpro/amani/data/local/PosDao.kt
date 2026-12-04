@@ -561,7 +561,10 @@ abstract class PosDao {
         val now = System.currentTimeMillis()
         val subtotal = lines.sumOf { it.quantity * it.unitPrice }
         require(subtotal.isFinite() && discount <= subtotal) { "الخصم يجب ألا يتجاوز المجموع الفرعي" }
-        val total = (subtotal - discount).coerceAtLeast(0.0)
+        val taxableAmount = (subtotal - discount).coerceAtLeast(0.0)
+        val appliedTaxRate = if (settings.isTaxEnabled) settings.taxRate.coerceIn(0.0, 100.0) else 0.0
+        val taxAmount = kotlin.math.round(taxableAmount * appliedTaxRate) / 100.0
+        val total = taxableAmount + taxAmount
         val balanceDelta = if (paymentMethod == "CREDIT") total else 0.0
         val projectedBalance = customer.balance + balanceDelta
         val exceedsLimit = paymentMethod == "CREDIT" &&
@@ -582,8 +585,8 @@ abstract class PosDao {
             paymentMethod = paymentMethod,
             subtotal = subtotal,
             discount = discount,
-            taxRate = 0.0,
-            taxAmount = 0.0,
+            taxRate = appliedTaxRate,
+            taxAmount = taxAmount,
             total = total,
             qrPayload = "REF:INV-" + invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(now)),
             createdAt = now
@@ -632,8 +635,8 @@ abstract class PosDao {
                 .put("paymentMethod", paymentMethod)
                 .put("subtotal", subtotal)
                 .put("discount", discount)
-                .put("taxRate", 0.0)
-                .put("taxAmount", 0.0)
+                .put("taxRate", appliedTaxRate)
+                .put("taxAmount", taxAmount)
                 .put("qrPayload", invoice.qrPayload)
                 .put("total", total)
                 .put("items", itemsJson)
