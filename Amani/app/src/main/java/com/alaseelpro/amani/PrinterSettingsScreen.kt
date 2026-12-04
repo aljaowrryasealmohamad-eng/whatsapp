@@ -62,6 +62,8 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     var departmentName by remember(settings?.id) { mutableStateOf(settings?.departmentName?.ifBlank { "إدارة الحسابات" } ?: "إدارة الحسابات") }
     var storeEmail by remember(settings?.id) { mutableStateOf(settings?.storeEmail.orEmpty()) }
     var storeWebsite by remember(settings?.id) { mutableStateOf(settings?.storeWebsite.orEmpty()) }
+    var isTaxEnabled by remember(settings?.id) { mutableStateOf(settings?.isTaxEnabled ?: false) }
+    var taxRate by remember(settings?.id) { mutableStateOf((settings?.taxRate ?: 15.0).toString()) }
     var footer by remember(settings?.id) { mutableStateOf(settings?.footerText.orEmpty()) }
     var logoPath by remember(settings?.id) { mutableStateOf(settings?.storeLogoPath.orEmpty()) }
     var printerType by remember(settings?.id) { mutableStateOf(settings?.printerType ?: "BLUETOOTH") }
@@ -185,6 +187,24 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("بيانات هوية المنشأة", style = MaterialTheme.typography.titleMedium)
+                    HorizontalDivider()
+                    Text("إعدادات ضريبة القيمة المضافة", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("تفعيل ضريبة القيمة المضافة")
+                            Text(if (isTaxEnabled) "سيتم احتساب الضريبة على الفواتير الجديدة" else "الضريبة متوقفة للفواتير الجديدة", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = isTaxEnabled, onCheckedChange = { isTaxEnabled = it })
+                    }
+                    OutlinedTextField(
+                        value = taxRate,
+                        onValueChange = { value -> if (value.isEmpty() || value.matches(Regex("^\\\\d{0,3}([.]\\\\d{0,2})?$"))) taxRate = value },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("نسبة الضريبة (%)") },
+                        enabled = isTaxEnabled,
+                        singleLine = true,
+                        supportingText = { Text("النسبة الافتراضية 15%، ويمكن تعديلها من هنا") }
+                    )
                     OutlinedTextField(storeName, { storeName = it }, Modifier.fillMaxWidth(), label = { Text("اسم المنشأة") }, singleLine = true)
                     OutlinedTextField(departmentName, { departmentName = it }, Modifier.fillMaxWidth(), label = { Text("اسم الإدارة / القسم") }, singleLine = true)
                     OutlinedTextField(storeAddress, { storeAddress = it }, Modifier.fillMaxWidth(), label = { Text("العنوان / المدينة") }, singleLine = true)
@@ -297,6 +317,8 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                     storeName = storeName.trim(), departmentName = departmentName.trim().ifBlank { "إدارة الحسابات" },
                     storeAddress = storeAddress.trim(), storePhone = storePhone.trim(),
                     storeEmail = storeEmail.trim(), storeWebsite = storeWebsite.trim(),
+                    isTaxEnabled = isTaxEnabled,
+                    taxRate = taxRate.toDoubleOrNull()?.takeIf { it in 0.0..100.0 } ?: 15.0,
                     footerText = footer.trim(), storeLogoPath = logoPath, printerType = printerType,
                     printerIp = printerIp.trim(), printerPort = port ?: 9100,
                     printerName = printerName.takeIf { it.isNotBlank() }, printerMac = mac.takeIf { it.isNotBlank() },
