@@ -72,6 +72,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     val products by viewModel.products.collectAsState()
     val settings by viewModel.settings.collectAsState()
     var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var customerSearchText by rememberSaveable { mutableStateOf("") }
     var customerMenuExpanded by remember { mutableStateOf(false) }
     var showNewCustomerDialog by remember { mutableStateOf(false) }
     var newCustomerNameFallback by remember { mutableStateOf<String?>(null) }
@@ -80,6 +81,8 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     var manualPrice by rememberSaveable { mutableStateOf("") }
     var manualQuantity by rememberSaveable { mutableStateOf("1") }
     var productSearch by rememberSaveable { mutableStateOf("") }
+    var barcodeInput by rememberSaveable { mutableStateOf("") }
+    var taxRateText by rememberSaveable { mutableStateOf("15") }
     val cart = remember { mutableStateListOf<ManualCartLine>() }
     var discountText by rememberSaveable { mutableStateOf("0") }
     var paymentMethod by rememberSaveable { mutableStateOf("CASH") }
@@ -110,6 +113,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                             feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
                         } else {
                             cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
+                            barcodeInput = ""
                             feedback = "تمت إضافة ${product.name} (المتبقي: ${available - 1})"
                         }
                     }
@@ -132,11 +136,21 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     }
 
     val selectedCustomer = customers.firstOrNull { it.customerId == selectedCustomerId }
+    val filteredCustomers = customers.filter { customer ->
+        customerSearchText.isBlank() || customer.name.contains(customerSearchText.trim(), ignoreCase = true) ||
+            (customer.phone?.contains(customerSearchText.trim(), ignoreCase = true) == true)
+    }
+    LaunchedEffect(settings?.taxRate) { taxRateText = (settings?.taxRate ?: 15.0).toString() }
     val subtotal = cart.sumOf { it.lineTotal }
     val discountValue = discountText.toDoubleOrNull()
     val discountValid = discountValue != null && discountValue.isFinite() && discountValue >= 0.0 && discountValue <= subtotal + 0.000001
     val discount = if (discountValid) discountValue!! else 0.0
-    val total = (subtotal - discount).coerceAtLeast(0.0)
+    val taxableAmount = (subtotal - discount).coerceAtLeast(0.0)
+    val taxEnabled = settings?.isTaxEnabled == true
+    val canManageTax = settings?.isMainPoint == true && !BuildConfig.IS_BRANCH_APP
+    val appliedTaxRate = if (taxEnabled) (settings?.taxRate ?: 0.0).coerceIn(0.0, 100.0) else 0.0
+    val taxAmount = kotlin.math.round(taxableAmount * appliedTaxRate) / 100.0
+    val total = taxableAmount + taxAmount
     val projectedCreditBalance = (selectedCustomer?.balance ?: 0.0) + if (paymentMethod == "CREDIT") total else 0.0
     val creditLimitExceeded = paymentMethod == "CREDIT" &&
         selectedCustomer != null && selectedCustomer.creditLimit > 0.0 &&
@@ -158,6 +172,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("العميل *", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(value = customerSearchText, onValueChange = { customerSearchText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("ابحث عن العميل بالاسم أو الجوال") }, singleLine = true)
                 Box(Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { customerMenuExpanded = true },
@@ -171,7 +186,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                         Text("⌄")
                     }
                     DropdownMenu(expanded = customerMenuExpanded, onDismissRequest = { customerMenuExpanded = false }) {
-                        customers.forEach { customer ->
+                        filteredCustomers.forEach { customer ->
                             DropdownMenuItem(
                                 text = {
                                     Column {
@@ -187,7 +202,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                                 }
                             )
                         }
-                        if (customers.isEmpty()) {
+                        if (filteredCustomers.isEmpty()) {
                             DropdownMenuItem(text = { Text("لا يوجد عملاء بعد") }, onClick = { customerMenuExpanded = false })
                         }
                     }
@@ -249,6 +264,22 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                         }
                     }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود"); Text("مسح") }
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = barcodeInput, onValueChange = { barcodeInput = it.take(64) }, modifier = Modifier.weight(1f), label = { Text("أدخل الباركود يدوياً") }, singleLine = true)
+                    Button(onClick = {
+                        val code = barcodeInput.trim()
+                        if (code.isBlank()) feedback = "أدخل رقم الباركود أولاً" else scope.launch {
+                            runCatching { viewModel.getProductByBarcode(code) }.onSuccess { product ->
+                                if (product == null) { pendingBarcode = code; quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }
+                                else {
+                                    val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+                                    if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+                                    else { cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId)); barcodeInput = ""; feedback = "تمت إضافة ${product.name} إلى السلة" }
+                                }
+                            }.onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
+                        }
+                    }) { Text("إضافة") }
+                }
                 if (pendingBarcode != null) OutlinedButton(onClick = { quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }) { Text("إضافة الباركود ${pendingBarcode} إلى المخزون") }
                 if (products.isEmpty()) {
                     Text("لا توجد أصناف مطابقة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -280,6 +311,13 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 if (cart.isEmpty()) {
                     Text("السلة فارغة - أضف صنفاً يدوياً أو من الأصناف المحفوظة", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
+                    Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("الصنف والسعر", Modifier.weight(1.4f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text("الكمية", Modifier.weight(0.8f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text("الإجمالي", Modifier.weight(0.8f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
                     cart.forEachIndexed { index, line ->
                         CartLineRow(
                             line = line,
@@ -303,9 +341,31 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 )
                 if (!discountValid) Text("الخصم يجب أن يكون رقماً صحيحاً ولا يتجاوز المجموع الفرعي", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (canManageTax) Checkbox(checked = taxEnabled, onCheckedChange = { enabled ->
+                        val current = settings
+                        if (current == null) feedback = "الإعدادات غير جاهزة" else viewModel.saveLocalSettings(current.copy(isTaxEnabled = enabled)) { result ->
+                            result.fold({ feedback = if (enabled) "تم تفعيل الضريبة" else "تم إيقاف الضريبة" }, { feedback = it.message ?: "تعذر حفظ إعداد الضريبة" })
+                        }
+                    }) else Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("ضريبة القيمة المضافة", fontWeight = FontWeight.SemiBold)
+                        Text(if (taxEnabled) "مفعّلة" else "متوقفة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (canManageTax) OutlinedTextField(value = taxRateText, onValueChange = { taxRateText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }, modifier = Modifier.width(105.dp), label = { Text("النسبة %") }, singleLine = true)
+                    else Text("${settings?.taxRate ?: 15.0}%", fontWeight = FontWeight.Bold)
+                }
+                if (canManageTax) OutlinedButton(onClick = {
+                    val rate = taxRateText.toDoubleOrNull()
+                    val current = settings
+                    if (rate == null || !rate.isFinite() || rate !in 0.0..100.0) feedback = "أدخل نسبة ضريبة من 0 إلى 100"
+                    else if (current == null) feedback = "الإعدادات غير جاهزة"
+                    else viewModel.saveLocalSettings(current.copy(taxRate = rate)) { result -> result.fold({ feedback = "تم حفظ نسبة الضريبة ${rate}%" }, { feedback = it.message ?: "تعذر حفظ نسبة الضريبة" }) }
+                }, modifier = Modifier.fillMaxWidth()) { Text("حفظ إعدادات الضريبة") }
                 AmountRow("المجموع الفرعي", subtotal)
                 AmountRow("الخصم", discount)
-                AmountRow("الإجمالي النهائي", total, emphasized = true)
+                if (taxEnabled) AmountRow("الضريبة (${appliedTaxRate}%)", taxAmount)
+                AmountRow("الإجمالي النهائي شامل الضريبة", total, emphasized = true)
             }
         }
 
@@ -376,6 +436,8 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                                         discount = invoice.discount,
                                         subtotal = invoice.subtotal,
                                         total = invoice.total,
+                                        taxRate = invoice.taxRate,
+                                        taxAmount = invoice.taxAmount,
                                         footerText = settings?.footerText.orEmpty(),
                                         qrPayload = invoice.qrPayload ?: ("REF:INV-" + invoice.invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(invoice.createdAt))),
                                         paperWidthMm = settings?.paperWidthMm ?: 58,
@@ -485,15 +547,20 @@ private fun SavedProductTile(product: ProductEntity, onClick: () -> Unit) {
 
 @Composable
 private fun CartLineRow(line: ManualCartLine, onDecrease: () -> Unit, onIncrease: () -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(line.name, fontWeight = FontWeight.Medium)
-            Text("${posMoney(line.unitPrice)} × ${line.quantity} = ${posMoney(line.lineTotal)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1.4f)) {
+            Text(line.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text(posMoney(line.unitPrice), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onDecrease) { Icon(Icons.Default.Remove, contentDescription = "تقليل الكمية") }
-        Text(line.quantity.toString(), style = MaterialTheme.typography.bodyMedium)
-        IconButton(onClick = onIncrease) { Icon(Icons.Default.Add, contentDescription = "زيادة الكمية") }
-        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "حذف الصنف") }
+        Row(Modifier.weight(0.8f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            IconButton(onClick = onDecrease, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Remove, contentDescription = "تقليل الكمية") }
+            Text(line.quantity.toString(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onIncrease, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Add, contentDescription = "زيادة الكمية") }
+        }
+        Column(Modifier.weight(0.8f), horizontalAlignment = Alignment.End) {
+            Text(posMoney(line.lineTotal), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) { Icon(Icons.Default.Delete, contentDescription = "حذف الصنف", tint = MaterialTheme.colorScheme.error) }
+        }
     }
 }
 

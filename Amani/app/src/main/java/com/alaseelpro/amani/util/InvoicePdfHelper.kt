@@ -58,6 +58,8 @@ object InvoicePdfHelper {
             discount = invoice.discount,
             subtotal = invoice.subtotal,
             total = invoice.total,
+            taxRate = invoice.taxRate,
+            taxAmount = invoice.taxAmount,
             footerText = settings.footerText,
             qrPayload = invoice.qrPayload ?: ("REF:INV-" + invoice.invoiceNumber + "|DATE:" + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(invoice.createdAt))),
             paperWidthMm = settings.paperWidthMm,

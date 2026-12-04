@@ -43,7 +43,9 @@ data class ReceiptData(
     val qrPayload: String,
     val paperWidthMm: Int,
     val storeAddress: String = "",
-    val storeLogoPath: String = ""
+    val storeLogoPath: String = "",
+    val taxRate: Double = 0.0,
+    val taxAmount: Double = 0.0
 )
 
 /**
@@ -180,6 +182,7 @@ object ReceiptBitmapRenderer {
         y += 18
         y += drawAmount(canvas, "الخصم", data.discount, leftX, rightX, y, false)
         y += drawAmount(canvas, "المجموع الفرعي", data.subtotal, leftX, rightX, y, false) + 5
+        if (data.taxAmount > 0.0) y += drawAmount(canvas, "ضريبة القيمة المضافة (${data.taxRate}%)", data.taxAmount, leftX, rightX, y, false) + 4
         canvas.drawLine(leftX.toFloat(), y.toFloat(), rightX.toFloat(), y.toFloat(), solidPaint)
         canvas.drawLine(leftX.toFloat(), (y + 5).toFloat(), rightX.toFloat(), (y + 5).toFloat(), solidPaint)
         y += 18

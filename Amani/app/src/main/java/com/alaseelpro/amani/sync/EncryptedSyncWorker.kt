@@ -85,7 +85,9 @@ class EncryptedSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                         storeAddress = snapshot.optString("storeAddress", latestSettings.storeAddress),
                         storePhone = snapshot.optString("storePhone", latestSettings.storePhone),
                         footerText = snapshot.optString("footerText", latestSettings.footerText),
-                        showQr = snapshot.optBoolean("showQr", latestSettings.showQr),\n                        isTaxEnabled = snapshot.optBoolean("isTaxEnabled", latestSettings.isTaxEnabled),\n                        taxRate = snapshot.optDouble("taxRate", latestSettings.taxRate),
+                        showQr = snapshot.optBoolean("showQr", latestSettings.showQr),
+                        isTaxEnabled = snapshot.optBoolean("isTaxEnabled", latestSettings.isTaxEnabled),
+                        taxRate = snapshot.optDouble("taxRate", latestSettings.taxRate),
                         storeLogoPath = logoPath
                     ))
                     val products = gson.fromJson(snapshot.optJSONArray("products")?.toString() ?: "[]", Array<ProductEntity>::class.java)

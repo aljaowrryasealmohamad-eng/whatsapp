@@ -134,7 +134,13 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_15_16 = object : Migration(15, 16) {\n            override fun migrate(db: SupportSQLiteDatabase) {\n                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN taxRate REAL NOT NULL DEFAULT 15.0")\n            }\n        }\n\n        @Volatile private var INSTANCE: PosDatabase? = null
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN taxRate REAL NOT NULL DEFAULT 15.0")
+            }
+        }
+
+        @Volatile private var INSTANCE: PosDatabase? = null
 
         fun closeAndResetInstance() {
             synchronized(this) {
