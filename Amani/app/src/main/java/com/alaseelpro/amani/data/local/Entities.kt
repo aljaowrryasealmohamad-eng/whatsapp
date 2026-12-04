@@ -62,7 +62,8 @@ data class InvoiceItemEntity(
 data class LocalSettingsEntity(
     @PrimaryKey val id: Int = 1, val pointCode: String = "P01",
     val storeName: String = "", val storePhone: String = "", val footerText: String = "",
-    val paperWidthMm: Int = 58, val showQr: Boolean = true, val isTaxEnabled: Boolean = false,\n    @ColumnInfo(defaultValue = "15.0") val taxRate: Double = 15.0,
+    val paperWidthMm: Int = 58, val showQr: Boolean = true, val isTaxEnabled: Boolean = false,
+    @ColumnInfo(defaultValue = "15.0") val taxRate: Double = 15.0,
     val printerName: String? = null, val printerMac: String? = null, val nextInvoiceSeq: Long = 1,
     @ColumnInfo(defaultValue = "1") val isMainPoint: Boolean = true,
     @ColumnInfo(defaultValue = "''") val channelId: String = "",
