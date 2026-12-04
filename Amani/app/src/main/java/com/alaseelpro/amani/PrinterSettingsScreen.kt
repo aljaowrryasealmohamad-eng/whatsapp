@@ -59,6 +59,9 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
     var storeName by remember(settings?.id) { mutableStateOf(settings?.storeName.orEmpty()) }
     var storeAddress by remember(settings?.id) { mutableStateOf(settings?.storeAddress.orEmpty()) }
     var storePhone by remember(settings?.id) { mutableStateOf(settings?.storePhone.orEmpty()) }
+    var departmentName by remember(settings?.id) { mutableStateOf(settings?.departmentName?.ifBlank { "إدارة الحسابات" } ?: "إدارة الحسابات") }
+    var storeEmail by remember(settings?.id) { mutableStateOf(settings?.storeEmail.orEmpty()) }
+    var storeWebsite by remember(settings?.id) { mutableStateOf(settings?.storeWebsite.orEmpty()) }
     var footer by remember(settings?.id) { mutableStateOf(settings?.footerText.orEmpty()) }
     var logoPath by remember(settings?.id) { mutableStateOf(settings?.storeLogoPath.orEmpty()) }
     var printerType by remember(settings?.id) { mutableStateOf(settings?.printerType ?: "BLUETOOTH") }
@@ -181,11 +184,13 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("بيانات المؤسسة", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(storeName, { storeName = it }, Modifier.fillMaxWidth(), label = { Text("اسم المؤسسة") }, singleLine = true)
-                    OutlinedTextField(storeAddress, { storeAddress = it }, Modifier.fillMaxWidth(), label = { Text("العنوان / الفرع") }, singleLine = true)
+                    Text("بيانات هوية المنشأة", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(storeName, { storeName = it }, Modifier.fillMaxWidth(), label = { Text("اسم المنشأة") }, singleLine = true)
+                    OutlinedTextField(departmentName, { departmentName = it }, Modifier.fillMaxWidth(), label = { Text("اسم الإدارة / القسم") }, singleLine = true)
+                    OutlinedTextField(storeAddress, { storeAddress = it }, Modifier.fillMaxWidth(), label = { Text("العنوان / المدينة") }, singleLine = true)
                     OutlinedTextField(storePhone, { storePhone = it }, Modifier.fillMaxWidth(), label = { Text("رقم الهاتف") }, singleLine = true)
-                    OutlinedTextField(footer, { footer = it }, Modifier.fillMaxWidth(), label = { Text("نص التذييل") }, minLines = 2)
+                    OutlinedTextField(storeEmail, { storeEmail = it }, Modifier.fillMaxWidth(), label = { Text("البريد الإلكتروني (اختياري)") }, singleLine = true)
+                    OutlinedTextField(storeWebsite, { storeWebsite = it }, Modifier.fillMaxWidth(), label = { Text("الموقع الإلكتروني (اختياري)") }, singleLine = true)
                     Text(if (logoPath.isBlank()) "لا يوجد شعار محدد" else "تم اختيار شعار محلي")
                     OutlinedButton(onClick = { logoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("اختيار شعار من المعرض") }
                     if (logoPath.isNotBlank()) TextButton(onClick = { logoPath = "" }) { Text("إزالة الشعار") }
@@ -289,7 +294,9 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                 val port = printerPort.toIntOrNull()
                 if ((printerType == "WIFI" || (printerType == "WIFI_DIRECT" && printerIp.isNotBlank())) && (printerIp.isBlank() || port == null || port !in 1..65535)) message = "أدخل عنوان IP ومنفذاً صحيحاً"
                 else viewModel.savePrinterSettings(current.copy(
-                    storeName = storeName.trim(), storeAddress = storeAddress.trim(), storePhone = storePhone.trim(),
+                    storeName = storeName.trim(), departmentName = departmentName.trim().ifBlank { "إدارة الحسابات" },
+                    storeAddress = storeAddress.trim(), storePhone = storePhone.trim(),
+                    storeEmail = storeEmail.trim(), storeWebsite = storeWebsite.trim(),
                     footerText = footer.trim(), storeLogoPath = logoPath, printerType = printerType,
                     printerIp = printerIp.trim(), printerPort = port ?: 9100,
                     printerName = printerName.takeIf { it.isNotBlank() }, printerMac = mac.takeIf { it.isNotBlank() },
