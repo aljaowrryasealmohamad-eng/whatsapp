@@ -78,7 +78,10 @@ data class LocalSettingsEntity(
     @ColumnInfo(defaultValue = "9100") val printerPort: Int = 9100,
     @ColumnInfo(defaultValue = "0") val directServerEnabled: Boolean = false,
     @ColumnInfo(defaultValue = "0") val canAccessPurchases: Boolean = false,
-    @ColumnInfo(defaultValue = "0") val openingCapital: Double = 0.0
+    @ColumnInfo(defaultValue = "0") val openingCapital: Double = 0.0,
+    @ColumnInfo(defaultValue = "'إدارة الحسابات'") val departmentName: String = "إدارة الحسابات",
+    @ColumnInfo(defaultValue = "''") val storeEmail: String = "",
+    @ColumnInfo(defaultValue = "''") val storeWebsite: String = ""
 ) {
     companion object {
         const val PRINTER_TYPE_BLUETOOTH = "BLUETOOTH"
