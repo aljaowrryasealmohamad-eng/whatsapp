@@ -10,7 +10,7 @@ import java.util.UUID
 
 @Database(
     entities = [ProductEntity::class, CustomerEntity::class, CustomerLedgerEntity::class, InvoiceEntity::class, InvoiceItemEntity::class, LocalSettingsEntity::class, SyncOutboxEntity::class, BranchEntity::class, SupplierEntity::class, PurchaseEntity::class, PurchaseItemEntity::class, SupplierLedgerEntity::class, ExpenseEntity::class, IssuedReportEntity::class],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class PosDatabase : RoomDatabase() {
@@ -134,7 +134,7 @@ abstract class PosDatabase : RoomDatabase() {
             }
         }
 
-        @Volatile private var INSTANCE: PosDatabase? = null
+        private val MIGRATION_15_16 = object : Migration(15, 16) {\n            override fun migrate(db: SupportSQLiteDatabase) {\n                db.execSQL("ALTER TABLE LocalSettingsEntity ADD COLUMN taxRate REAL NOT NULL DEFAULT 15.0")\n            }\n        }\n\n        @Volatile private var INSTANCE: PosDatabase? = null
 
         fun closeAndResetInstance() {
             synchronized(this) {
@@ -145,7 +145,7 @@ abstract class PosDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): PosDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PosDatabase::class.java, "arjwan_alkhair_pos.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
