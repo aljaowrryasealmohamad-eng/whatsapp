@@ -198,7 +198,7 @@ fun PrinterSettingsScreen(viewModel: PosViewModel) {
                     }
                     OutlinedTextField(
                         value = taxRate,
-                        onValueChange = { value -> if (value.isEmpty() || value.matches(Regex("^\\\\d{0,3}([.]\\\\d{0,2})?$"))) taxRate = value },
+                        onValueChange = { value -> if (value.isEmpty() || value.matches(Regex("^\\d{0,3}([.]\\d{0,2})?$"))) taxRate = value },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("نسبة الضريبة (%)") },
                         enabled = isTaxEnabled,
