@@ -202,7 +202,7 @@ class DirectMainPointServer(
                         "storeEmail" to settings.storeEmail,
                         "storeWebsite" to settings.storeWebsite,
                         "footerText" to settings.footerText,
-                        "showQr" to settings.showQr,
+                        "showQr" to settings.showQr,\n                        "isTaxEnabled" to settings.isTaxEnabled,\n                        "taxRate" to settings.taxRate,
                         "storeLogoBase64" to encodeStoreLogo(settings.storeLogoPath),
                         "suppliers" to if (branch.allowPurchases) dao.getAllSuppliersOnce() else emptyList<SupplierEntity>()
                     ))
