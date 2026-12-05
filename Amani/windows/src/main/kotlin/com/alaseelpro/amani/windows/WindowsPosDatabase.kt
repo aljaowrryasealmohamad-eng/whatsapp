@@ -178,7 +178,8 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
                            (customerId,name,phone,creditLimit,balance,updatedAt) VALUES(?,?,?,?,0,?)"""
                     ).use { ps ->
                         ps.setString(1, java.util.UUID.randomUUID().toString())
-                        ps.setString(2, name); ps.setNullableString(3, phone)
+                        ps.setString(2, name)
+                        if (phone == null) ps.setNull(3, java.sql.Types.VARCHAR) else ps.setString(3, phone)
                         ps.setDouble(4, creditLimit); ps.setLong(5, now); ps.executeUpdate()
                     }
                 }
