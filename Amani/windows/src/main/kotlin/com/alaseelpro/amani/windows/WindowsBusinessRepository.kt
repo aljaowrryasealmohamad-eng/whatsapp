@@ -554,11 +554,14 @@ internal class WindowsBusinessRepository(
                 String.format(java.util.Locale.US,"%.2f",invoice.num("taxAmount"))
             )
         } else invoice.str("qrPayload")
-        return WindowsPdfReportService.createA4(
-            "فاتورة مبيعات ${invoice.str("invoiceNumber")}", "INVOICE",
+        val title="فاتورة مبيعات ${invoice.str("invoiceNumber")}"
+        val file=WindowsPdfReportService.createA4(
+            title, "INVOICE",
             listOf("الصنف","الكمية","سعر الوحدة","الإجمالي"), rows, s,
             invoice.long("createdAt"), invoice.long("createdAt"), qrPayload
         )
+        recordIssuedReport(file.nameWithoutExtension,"INVOICE",title,invoice.long("createdAt"),invoice.long("createdAt"),invoice.num("total"),s.str("pointCode"))
+        return file
     }
 
     fun saveIdentityAndTax(
