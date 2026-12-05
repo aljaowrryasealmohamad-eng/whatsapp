@@ -265,6 +265,7 @@ private fun DesktopApp(
                         DesktopSection.REPORTS -> AccountingScreen(business) { status = it }
                         DesktopSection.SETTINGS -> SettingsScreen(
                             repository = repository,
+                            business = business,
                             database = database,
                             server = server,
                             serverRunning = serverRunning,
@@ -345,6 +346,7 @@ private fun SummaryCard(title: String, value: String, note: String, modifier: Mo
 @Composable
 private fun SettingsScreen(
     repository: WindowsPosRepository,
+    business: WindowsBusinessRepository,
     database: WindowsPosDatabase,
     server: WindowsDirectMainPointServer,
     serverRunning: Boolean,
@@ -375,6 +377,8 @@ private fun SettingsScreen(
     var localMessage by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        IdentityTaxSettingsCard(business) { localMessage = it }
+        WindowsPrinterSettingsCard(business) { localMessage = it }
         if (!RoleConfig.IS_BRANCH_APP) {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
