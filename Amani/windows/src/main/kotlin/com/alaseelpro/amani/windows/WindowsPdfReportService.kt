@@ -128,10 +128,10 @@ internal object WindowsPdfReportService {
             g.color = navy
             g.drawRoundRect(stripX, stripY, stripW, stripH, 12, 12)
             g.drawLine(PAGE_W / 2, stripY + 8, PAGE_W / 2, stripY + stripH - 8)
-            val period = if (from == 0L) "الفترة: من بداية السجل إلى \${date(to)}"
-                else "الفترة: من \${date(from)} إلى \${date(to)}"
+            val period = if (from == 0L) "الفترة: من بداية السجل إلى ${date(to)}"
+                else "الفترة: من ${date(from)} إلى ${date(to)}"
             drawRtl(g, period, PAGE_W - 82, stripY + 41, Font("Tahoma", Font.BOLD, 18), ink)
-            drawRtl(g, "الفرع: \${branchLabel.ifBlank { "كل الفروع" }}", PAGE_W / 2 - 28, stripY + 41, Font("Tahoma", Font.BOLD, 18), ink)
+            drawRtl(g, "الفرع: ${branchLabel.ifBlank { "كل الفروع" }}", PAGE_W / 2 - 28, stripY + 41, Font("Tahoma", Font.BOLD, 18), ink)
 
             val cardY = 356
             val cardH = 142
@@ -182,7 +182,7 @@ internal object WindowsPdfReportService {
             val footerTop = PAGE_H - 235
             g.color = gold
             g.fillRect(0, footerTop, PAGE_W, 4)
-            val qrPayload = qrPayloadOverride ?: "REF:$reportRef|DATE:\${date(System.currentTimeMillis())}|STORE:$store|TYPE:$title"
+            val qrPayload = qrPayloadOverride ?: "REF:$reportRef|DATE:${date(System.currentTimeMillis())}|STORE:$store|TYPE:$title"
             if (qrPayload.isNotBlank()) {
                 val qrSize = 132
                 val qrX = PAGE_W / 2 - qrSize / 2
