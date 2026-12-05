@@ -84,6 +84,35 @@ jobs:
         run: |
           .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=branchPos "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test
 
+      - name: Run encrypted MainHub-BranchPos visual integration
+        shell: pwsh
+        env:
+          WINDOWS_VISUAL_OUTPUT: Amani/windows/visual-verification-output
+        run: |
+          $output = $env:WINDOWS_VISUAL_OUTPUT
+          if (Test-Path $output) { Remove-Item $output -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          .\\Amani\\gradlew.bat -p Amani\\windows --no-daemon -PappRole=branchPos "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test --tests "com.alaseelpro.amani.windows.WindowsVisualIntegrationTest"
+          $receipt = Join-Path $output "windows_receipt_preview.png"
+          $report = Join-Path $output "windows_sales_report.pdf"
+          if (-not (Test-Path $receipt) -or (Get-Item $receipt).Length -lt 1000) {
+            throw "Arabic thermal receipt preview PNG was not generated."
+          }
+          if (-not (Test-Path $report) -or (Get-Item $report).Length -lt 1000) {
+            throw "Royal sales report PDF was not generated."
+          }
+          Write-Host "Visual evidence generated:"
+          Get-ChildItem $output | Format-Table Name,Length
+
+      - name: Upload Windows visual verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-visual-verification
+          path: Amani/windows/visual-verification-output/*
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Build MainHub Windows EXE
         shell: pwsh
         run: |
