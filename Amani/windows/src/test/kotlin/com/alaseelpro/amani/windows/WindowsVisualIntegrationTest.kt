@@ -1,0 +1,161 @@
+package com.alaseelpro.amani.windows
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.nio.file.Files
+
+class WindowsVisualIntegrationTest {
+    @Test
+    fun encryptedMainHubBranchCycleAndVisualEvidence() {
+        val outputSetting = System.getenv("WINDOWS_VISUAL_OUTPUT")?.takeIf { it.isNotBlank() } ?: return
+        val output = File(outputSetting).absoluteFile.apply { mkdirs() }
+        val root = Files.createTempDirectory("amani-windows-e2e")
+        val oldHome = System.getProperty("user.home")
+        val mainDb = WindowsPosDatabase.openAt(root.resolve("main.db"))
+        val branchDb = WindowsPosDatabase.openAt(root.resolve("branch.db"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val server = WindowsDirectMainPointServer(WindowsPosRepository(mainDb), scope, 0)
+
+        try {
+            System.setProperty("user.home", root.toString())
+
+            // The test process is built with branchPos; explicitly prepare the paired MainHub database.
+            mainDb.transaction { c ->
+                c.createStatement().use {
+                    it.executeUpdate("UPDATE LocalSettingsEntity SET isMainPoint=1,pointCode='P01' WHERE id=1")
+                }
+            }
+            val mainPos = WindowsPosRepository(mainDb)
+            val mainBusiness = WindowsBusinessRepository(mainDb, "mainHub")
+            val productId = mainBusiness.saveProduct(null, "صنف اختبار مرئي", "9912345678901", 42.0, 18.0, 20, 2)
+            val customerId = mainBusiness.saveCustomer(null, "عميل اختبار التكامل", "0500000000", 5000.0)
+            val supplierId = mainBusiness.saveSupplier(null, "مورد اختبار التكامل", "0550000000", "مورد دورة الاختبار")
+            mainBusiness.addExpense("تشغيل", "مصروف اختبار التكامل", 25.0, "CASH")
+
+            server.start()
+            val endpoint = "http://127.0.0.1:${server.boundPort}/"
+            val (channelId, transportToken) = mainPos.configureMainChannel(endpoint)
+            val masterKey = mainPos.currentChannelKey()
+            mainPos.registerBranch("P02", "فرع اختبار التكامل", allowPurchases = false)
+
+            val branchPos = WindowsPosRepository(branchDb)
+            branchPos.applyPairingConfig(
+                PairingConfig(
+                    channelId = channelId,
+                    assignedPointCode = "P02",
+                    assignedPointName = "فرع اختبار التكامل",
+                    masterKeyBase64 = masterKey,
+                    transportEndpoint = endpoint,
+                    transportToken = transportToken
+                )
+            )
+            val branchBusiness = WindowsBusinessRepository(branchDb, "branchPos")
+            val sync = WindowsBranchSyncService(branchPos, scope)
+
+            // First encrypted snapshot must hide supplier data and cost when the branch is not authorized.
+            runBlocking { sync.syncOnce() }
+            assertFalse(branchBusiness.canSeeCost(), "Branch must start without purchase permission")
+            assertEquals(0.0, (branchDb.queryRows(
+                "SELECT costPrice FROM ProductEntity WHERE productId='$productId'"
+            ).single()["costPrice"] as Number).toDouble())
+            assertTrue(branchBusiness.suppliers().isEmpty(), "Unauthorized branch must not receive suppliers")
+
+            // Grant permission centrally, then receive the authorized snapshot over the same AES-GCM channel.
+            mainPos.setBranchPurchasesPermission("P02", true)
+            runBlocking { sync.syncOnce() }
+            assertTrue(branchBusiness.canSeeCost())
+            assertEquals(18.0, (branchDb.queryRows(
+                "SELECT costPrice FROM ProductEntity WHERE productId='$productId'"
+            ).single()["costPrice"] as Number).toDouble())
+            assertTrue(branchBusiness.suppliers().any { it["supplierId"] == supplierId })
+
+            val invoiceId = branchBusiness.saveInvoice(
+                customerId,
+                listOf(WindowsSaleLine("صنف اختبار مرئي", 1.0, 42.0, productId)),
+                0.0,
+                "CASH",
+                false
+            )
+            val purchaseId = branchBusiness.savePurchase(
+                null,
+                supplierId,
+                "VISUAL-SUP-001",
+                "CREDIT",
+                0.0,
+                listOf(WindowsPurchaseLine("صنف اختبار مرئي", 3, 18.0, productId, true, 42.0)),
+                System.currentTimeMillis()
+            )
+
+            // MainHub receives both business documents as encrypted outbox envelopes.
+            runBlocking { sync.syncOnce() }
+            assertEquals(1, mainDb.queryRows(
+                "SELECT invoiceUuid FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'"
+            ).size)
+            assertEquals(1, mainDb.queryRows(
+                "SELECT purchaseUuid FROM purchases WHERE purchaseUuid='$purchaseId'"
+            ).size)
+            assertTrue(mainDb.queryRows("SELECT * FROM expenses WHERE note='مصروف اختبار التكامل'").isNotEmpty())
+            assertTrue(branchPos.pendingOutbox().isEmpty(), "Successfully synchronized outbox must be acknowledged")
+
+            // Revoke permission and prove the next encrypted snapshot redacts the branch's stored cost.
+            mainPos.setBranchPurchasesPermission("P02", false)
+            runBlocking { sync.syncOnce() }
+            assertFalse(branchBusiness.canSeeCost())
+            assertEquals(0.0, (branchDb.queryRows(
+                "SELECT costPrice FROM ProductEntity WHERE productId='$productId'"
+            ).single()["costPrice"] as Number).toDouble())
+            assertTrue(branchBusiness.suppliers().isEmpty())
+
+            val invoice = branchDb.queryRows(
+                "SELECT invoiceNumber,total,qrPayload FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'"
+            ).single()
+            val receiptLines = listOf(
+                "أرجوان الخير",
+                "إيصال مبيعات تجريبي",
+                "رقم الفاتورة: ${invoice["invoiceNumber"]}",
+                "العميل: عميل اختبار التكامل",
+                "الإجمالي: ${invoice["total"]}",
+                "شكراً لزيارتكم"
+            )
+            WindowsPrinterManager.writeReceiptPreview(
+                File(output, "windows_receipt_preview.png"),
+                80,
+                receiptLines,
+                invoice["qrPayload"]?.toString().orEmpty()
+            )
+
+            val salesRows = mainBusiness.accountingReportRows("SALES", 0L, Long.MAX_VALUE)
+            val identity = mainBusiness.settings()
+            val generatedPdf = WindowsPdfReportService.createA4(
+                title = "تقرير المبيعات",
+                reportType = "SALES",
+                headers = listOf("رقم الفاتورة", "العميل", "طريقة الدفع", "الإجمالي"),
+                rows = salesRows,
+                identity = identity,
+                dateFrom = 0L,
+                dateToInclusive = System.currentTimeMillis()
+            )
+            val finalPdf = File(output, "windows_sales_report.pdf")
+            generatedPdf.copyTo(finalPdf, overwrite = true)
+
+            assertTrue(File(output, "windows_receipt_preview.png").length() > 1000)
+            assertTrue(finalPdf.length() > 1000)
+            assertTrue(finalPdf.readBytes().take(5).toByteArray().decodeToString().startsWith("%PDF-"))
+        } finally {
+            server.stop()
+            scope.cancel()
+            mainDb.close()
+            branchDb.close()
+            System.setProperty("user.home", oldHome)
+            root.toFile().deleteRecursively()
+        }
+    }
+}
