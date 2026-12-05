@@ -37,7 +37,8 @@ internal object WindowsPdfReportService {
         rows: List<List<String>>,
         identity: Map<String, Any?>,
         dateFrom: Long,
-        dateToInclusive: Long
+        dateToInclusive: Long,
+        qrPayloadOverride: String? = null
     ): File {
         require(title.isNotBlank() && headers.isNotEmpty()) { "عنوان التقرير وأعمدته مطلوبة" }
         val reportRef = "RPT-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-" + UUID.randomUUID().toString().take(4).uppercase()
@@ -49,7 +50,7 @@ internal object WindowsPdfReportService {
             chunks.forEachIndexed { pageIndex, pageRows ->
                 val image = renderPage(
                     title, headers, pageRows, identity, dateFrom, dateToInclusive,
-                    reportRef, pageIndex + 1, chunks.size
+                    reportRef, pageIndex + 1, chunks.size, qrPayloadOverride
                 )
                 val page = PDPage(PDRectangle.A4)
                 document.addPage(page)
@@ -86,7 +87,8 @@ internal object WindowsPdfReportService {
         to: Long,
         reportRef: String,
         pageNumber: Int,
-        pageCount: Int
+        pageCount: Int,
+        qrPayloadOverride: String?
     ): BufferedImage {
         val image = BufferedImage(PAGE_W, PAGE_H, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
