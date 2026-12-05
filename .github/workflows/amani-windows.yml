@@ -1,4 +1,4 @@
-name: Amani Windows desktop build
+name: Amani Windows desktop builds
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
       - amani/windows-desktop
     paths:
       - "Amani/windows/**"
+      - "Amani/app/src/main/java/com/alaseelpro/amani/data/local/**"
       - ".github/workflows/amani-windows.yml"
 
 permissions:
@@ -25,14 +26,53 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Build Windows EXE
+      - name: Compile Android Room v16 and extract its identity hash
         shell: pwsh
-        run: .\Amani\gradlew.bat -p Amani\windows --no-daemon clean packageDistributionForCurrentOS
+        run: |
+          .\Amani\gradlew.bat -p Amani --no-daemon :app:compileMainHubDebugKotlin
+          $generated = Get-ChildItem "Amani/app/build/generated/ksp" -Recurse -File |
+            Where-Object { $_.Name -match "PosDatabase_Impl" }
+          if (-not $generated) {
+            throw "Room PosDatabase_Impl was not generated; cannot guarantee Android database compatibility."
+          }
+          $allText = ($generated | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+          $identityLine = ($allText -split "`n" | Where-Object { $_ -match "getIdentityHash|_hash" } | Select-Object -First 1)
+          $match = [regex]::Match($identityLine, '"([0-9a-fA-F]{32})"')
+          if (-not $match.Success) {
+            $match = [regex]::Match($allText, 'getIdentityHash[\s\S]{0,180}?"([0-9a-fA-F]{32})"')
+          }
+          if (-not $match.Success) {
+            throw "Could not extract Room v16 identity hash from generated Android code."
+          }
+          "ROOM_SCHEMA_IDENTITY_HASH=$($match.Groups[1].Value)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Extracted Room identity hash: $($match.Groups[1].Value)"
 
-      - name: Upload Windows installer
+      - name: Run Windows channel compatibility tests
+        shell: pwsh
+        run: |
+          .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=mainHub "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test
+
+      - name: Build MainHub Windows EXE
+        shell: pwsh
+        run: |
+          .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=mainHub "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" clean packageDistributionForCurrentOS
+          New-Item -ItemType Directory -Force -Path "Amani/windows/dist" | Out-Null
+          $exe = Get-ChildItem "Amani/windows/build/compose/binaries/main/exe" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "MainHub EXE was not produced." }
+          Copy-Item $exe.FullName "Amani/windows/dist/ArjwanAlkhair-MainHub.exe" -Force
+
+      - name: Build BranchPos Windows EXE
+        shell: pwsh
+        run: |
+          .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=branchPos "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" clean packageDistributionForCurrentOS
+          $exe = Get-ChildItem "Amani/windows/build/compose/binaries/main/exe" -Filter "*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "BranchPos EXE was not produced." }
+          Copy-Item $exe.FullName "Amani/windows/dist/ArjwanAlkhair-BranchPos.exe" -Force
+
+      - name: Upload both Windows installers
         uses: actions/upload-artifact@v4
         with:
-          name: arjwan-alkhair-windows-exe
-          path: Amani/windows/build/compose/binaries/main/exe/*.exe
+          name: arjwan-alkhair-windows-mainhub-branchpos
+          path: Amani/windows/dist/*.exe
           if-no-files-found: error
           retention-days: 30
