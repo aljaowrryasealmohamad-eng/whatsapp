@@ -407,81 +407,242 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
 
     private fun acceptPurchase(c: Connection, data: JsonObject, packet: SyncPacket, update: Boolean) {
         val purchaseId = data.requiredString("purchaseUuid")
-        val exists = exists(c, "SELECT 1 FROM purchases WHERE purchaseUuid=?", purchaseId)
-        if (!update && exists) return
-        require(!update || exists) { "فاتورة المشتريات المطلوب تعديلها غير موجودة على الرئيسي" }
+        val old = c.prepareStatement(
+            """SELECT purchaseNumber,pointCode,supplierId,paymentMethod,createdAt,invoiceImagePath
+               FROM purchases WHERE purchaseUuid=?"""
+        ).use { ps ->
+            ps.setString(1, purchaseId)
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) null else mapOf(
+                    "purchaseNumber" to rs.getString("purchaseNumber"),
+                    "pointCode" to rs.getString("pointCode"),
+                    "supplierId" to rs.getString("supplierId"),
+                    "paymentMethod" to rs.getString("paymentMethod"),
+                    "createdAt" to rs.getLong("createdAt"),
+                    "invoiceImagePath" to rs.getString("invoiceImagePath")
+                )
+            }
+        }
+        if (!update && old != null) return
+        require(!update || old != null) { "فاتورة المشتريات المطلوب تعديلها غير موجودة على الرئيسي" }
         val supplierId = data.requiredString("supplierId")
-        if (!exists(c, "SELECT 1 FROM suppliers WHERE supplierId=?", supplierId)) {
-            val supplier = data.getAsJsonObject("supplier")
+        if (old != null) {
+            require(old["pointCode"] == packet.senderPointCode && old["supplierId"] == supplierId) {
+                "لا يمكن تغيير نقطة البيع أو المورد عند تعديل الفاتورة"
+            }
+        }
+        val supplier = c.prepareStatement("SELECT balanceOwed FROM suppliers WHERE supplierId=?").use { ps ->
+            ps.setString(1, supplierId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getDouble(1) else null }
+        }
+        if (supplier == null) {
+            val supplierJson = data.getAsJsonObject("supplier")
             c.prepareStatement(
                 "INSERT INTO suppliers(supplierId,name,phone,balanceOwed,notes,updatedAt) VALUES(?,?,?,0,?,?)"
             ).use { ps ->
-                ps.setString(1, supplierId); ps.setString(2, supplier?.string("name") ?: data.string("supplierName"))
-                ps.setString(3, supplier?.string("phone") ?: ""); ps.setString(4, supplier?.string("notes") ?: "")
-                ps.setLong(5, packet.createdAt); ps.executeUpdate()
+                ps.setString(1, supplierId)
+                ps.setString(2, supplierJson?.string("name") ?: data.string("supplierName"))
+                ps.setString(3, supplierJson?.string("phone") ?: "")
+                ps.setString(4, supplierJson?.string("notes") ?: "")
+                ps.setLong(5, packet.createdAt)
+                ps.executeUpdate()
             }
         }
+
         val now = data.long("createdAt", packet.createdAt)
+        val purchaseNumber = data.requiredString("purchaseNumber")
+        val paymentMethod = data.string("paymentMethod")
+        require(paymentMethod in setOf("CASH", "CARD", "CREDIT")) { "طريقة دفع المشتريات غير مدعومة" }
+        val subtotal = data.double("subtotal", 0.0)
+        val discount = data.double("discount", 0.0)
+        val total = data.double("total", 0.0)
+        require(subtotal.isFinite() && discount.isFinite() && total.isFinite() &&
+            subtotal >= 0.0 && discount >= 0.0 && discount <= subtotal &&
+            kotlin.math.abs(total - (subtotal - discount)) < 0.000001) { "إجمالي فاتورة المشتريات غير صحيح" }
+
+        val incomingItems = data.array("items").map { it.asJsonObject }
+        require(incomingItems.isNotEmpty()) { "فاتورة المشتريات لا تحتوي أصنافاً" }
+        incomingItems.forEach { item ->
+            val quantity = item.int("quantity", 0)
+            val cost = item.double("unitCost", 0.0)
+            val line = item.double("lineTotal", quantity * cost)
+            require(quantity > 0 && cost.isFinite() && cost >= 0.0 &&
+                kotlin.math.abs(line - quantity * cost) < 0.000001) { "تفاصيل فاتورة المشتريات غير صحيحة" }
+        }
+
+        if (update && old != null) {
+            val oldItems = c.prepareStatement(
+                "SELECT productId,quantity,itemName FROM purchase_items WHERE purchaseUuid=?"
+            ).use { ps ->
+                ps.setString(1, purchaseId)
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) add(
+                            Triple(rs.getString("productId"), rs.getInt("quantity"), rs.getString("itemName"))
+                        )
+                    }
+                }
+            }
+            oldItems.filter { it.first != null }.groupBy { it.first!! }.forEach { (productId, rows) ->
+                val quantity = rows.sumOf { it.second }
+                val changed = c.prepareStatement(
+                    "UPDATE ProductEntity SET stockQty=stockQty-?,updatedAt=? WHERE productId=? AND stockQty>=?"
+                ).use { ps ->
+                    ps.setInt(1, quantity); ps.setLong(2, now); ps.setString(3, productId); ps.setInt(4, quantity)
+                    ps.executeUpdate()
+                }
+                check(changed == 1) { "تعذر عكس كمية الصنف القديم: ${rows.first().third}" }
+            }
+        }
+
+        val imageBase64 = data.string("invoiceImageJpegBase64").takeIf { it.isNotBlank() && it != "null" }
+        var newImagePath = old?.get("invoiceImagePath")?.toString().orEmpty()
+        if (imageBase64 != null) {
+            require(imageBase64.length <= 8_100_000) { "Purchase invoice image is too large" }
+            val bytes = java.util.Base64.getMimeDecoder().decode(imageBase64)
+            require(bytes.size in 1..6_000_000) { "Invalid purchase invoice image" }
+            val folder = database.file.parent.resolve("purchase_invoices")
+            java.nio.file.Files.createDirectories(folder)
+            val fileName = "pur_${UUID.randomUUID()}.jpg"
+            java.nio.file.Files.write(folder.resolve(fileName), bytes)
+            newImagePath = "purchase_invoices/$fileName"
+        } else if (!update) {
+            newImagePath = ""
+        }
+
         if (update) {
-            c.prepareStatement("DELETE FROM purchase_items WHERE purchaseUuid=?").use { it.setString(1, purchaseId); it.executeUpdate() }
-            c.prepareStatement("DELETE FROM supplier_ledger WHERE ledgerId=?").use { it.setString(1, "purchase-$purchaseId"); it.executeUpdate() }
+            c.prepareStatement("DELETE FROM purchase_items WHERE purchaseUuid=?").use {
+                it.setString(1, purchaseId); it.executeUpdate()
+            }
         }
         c.prepareStatement(
             """INSERT OR REPLACE INTO purchases(purchaseUuid,purchaseNumber,pointCode,supplierInvoiceRef,supplierId,
                supplierName,paymentMethod,subtotal,discount,total,createdAt,syncStatus,invoiceDate,invoiceImageWebpBase64,invoiceImagePath)
                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
         ).use { ps ->
-            ps.setString(1, purchaseId); ps.setString(2, data.string("purchaseNumber")); ps.setString(3, packet.senderPointCode)
-            ps.setString(4, data.string("supplierInvoiceRef")); ps.setString(5, supplierId); ps.setString(6, data.string("supplierName"))
-            ps.setString(7, data.string("paymentMethod")); ps.setDouble(8, data.double("subtotal", 0.0))
-            ps.setDouble(9, data.double("discount", 0.0)); ps.setDouble(10, data.double("total", 0.0))
+            ps.setString(1, purchaseId); ps.setString(2, purchaseNumber); ps.setString(3, packet.senderPointCode)
+            ps.setString(4, data.string("supplierInvoiceRef")); ps.setString(5, supplierId)
+            ps.setString(6, data.string("supplierName")); ps.setString(7, paymentMethod)
+            ps.setDouble(8, subtotal); ps.setDouble(9, discount); ps.setDouble(10, total)
             ps.setLong(11, now); ps.setString(12, "SYNCED"); ps.setLong(13, data.long("invoiceDate", now))
-            ps.setNull(14, java.sql.Types.VARCHAR); ps.setString(15, data.string("invoiceImagePath")); ps.executeUpdate()
+            ps.setNull(14, java.sql.Types.VARCHAR); ps.setString(15, newImagePath); ps.executeUpdate()
         }
-        data.array("items").forEach { element ->
-            val item = element.asJsonObject
+
+        incomingItems.forEach { item ->
             val itemId = item.string("itemUuid").ifBlank { UUID.randomUUID().toString() }
             val quantity = item.int("quantity", 0)
             val unitCost = item.double("unitCost", 0.0)
+            val lineTotal = item.double("lineTotal", quantity * unitCost)
+            val productId = item.nullableString("productId")
+            val updateSellingPrice = item.bool("updateSellingPrice", false)
+            val sellingPrice = item.double("sellingPrice", 0.0)
             c.prepareStatement(
                 """INSERT INTO purchase_items(itemUuid,purchaseUuid,productId,itemName,quantity,unitCost,lineTotal,updateSellingPrice,sellingPrice)
                    VALUES(?,?,?,?,?,?,?,?,?)"""
             ).use { ps ->
-                ps.setString(1, itemId); ps.setString(2, purchaseId); ps.setNullableString(3, item.nullableString("productId"))
+                ps.setString(1, itemId); ps.setString(2, purchaseId); ps.setNullableString(3, productId)
                 ps.setString(4, item.string("itemName")); ps.setInt(5, quantity); ps.setDouble(6, unitCost)
-                ps.setDouble(7, item.double("lineTotal", quantity * unitCost)); ps.setInt(8, if (item.bool("updateSellingPrice", false)) 1 else 0)
-                ps.setDouble(9, item.double("sellingPrice", 0.0)); ps.executeUpdate()
+                ps.setDouble(7, lineTotal); ps.setInt(8, if (updateSellingPrice) 1 else 0)
+                ps.setDouble(9, sellingPrice); ps.executeUpdate()
             }
-            val productId = item.nullableString("productId")
-            if (productId != null && quantity > 0) {
-                val setPrice = item.bool("updateSellingPrice", false)
-                c.prepareStatement(
-                    if (setPrice) "UPDATE ProductEntity SET stockQty=stockQty+?,costPrice=?,price=?,updatedAt=? WHERE productId=?"
-                    else "UPDATE ProductEntity SET stockQty=stockQty+?,costPrice=?,updatedAt=? WHERE productId=?"
+            if (productId != null) {
+                val changed = c.prepareStatement(
+                    """UPDATE ProductEntity SET stockQty=stockQty+?,costPrice=?,
+                       price=CASE WHEN ?=1 AND ?>0 THEN ? ELSE price END,updatedAt=?
+                       WHERE productId=? AND isActive=1"""
                 ).use { ps ->
-                    ps.setInt(1, quantity); ps.setDouble(2, unitCost)
-                    if (setPrice) { ps.setDouble(3, item.double("sellingPrice", 0.0)); ps.setLong(4, now); ps.setString(5, productId) }
-                    else { ps.setLong(3, now); ps.setString(4, productId) }
-                    ps.executeUpdate()
+                    ps.setInt(1, quantity); ps.setDouble(2, unitCost); ps.setInt(3, if (updateSellingPrice) 1 else 0)
+                    ps.setDouble(4, sellingPrice); ps.setDouble(5, sellingPrice); ps.setLong(6, now)
+                    ps.setString(7, productId); ps.executeUpdate()
                 }
+                if (update) check(changed == 1) { "الصنف المرتبط بالمخزون غير موجود أو غير نشط" }
             }
         }
-        if (data.string("paymentMethod") == "CREDIT") {
-            val total = data.double("total", 0.0)
-            c.prepareStatement("UPDATE suppliers SET balanceOwed=balanceOwed+?,updatedAt=? WHERE supplierId=?").use { ps ->
-                ps.setDouble(1, total); ps.setLong(2, now); ps.setString(3, supplierId); ps.executeUpdate()
+
+        val ledgerId = "purchase-$purchaseId"
+        if (update && old != null) {
+            val oldBalance = supplier ?: 0.0
+            val ledgerRows = c.prepareStatement(
+                """SELECT ledgerId,createdAt,description,creditForSupplier,paidToSupplier
+                   FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"""
+            ).use { ps ->
+                ps.setString(1, supplierId)
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) add(
+                            listOf(
+                                rs.getString("ledgerId"), rs.getLong("createdAt"), rs.getString("description"),
+                                rs.getDouble("creditForSupplier"), rs.getDouble("paidToSupplier")
+                            )
+                        )
+                    }
+                }
             }
-            val balance = c.prepareStatement("SELECT balanceOwed FROM suppliers WHERE supplierId=?").use { ps ->
-                ps.setString(1, supplierId); ps.executeQuery().use { rs -> rs.next(); rs.getDouble(1) }
+            val netLedger = ledgerRows.sumOf { (it[3] as Double) - (it[4] as Double) }
+            val openingBalance = oldBalance - netLedger
+            val existingEntry = ledgerRows.firstOrNull { it[0] == ledgerId }
+            if (paymentMethod == "CREDIT") {
+                val description = "فاتورة مشتريات آجلة $purchaseNumber"
+                if (existingEntry == null) {
+                    c.prepareStatement(
+                        """INSERT INTO supplier_ledger(ledgerId,supplierId,createdAt,description,creditForSupplier,paidToSupplier,balanceAfter)
+                           VALUES(?,?,?,?,?,0,0)"""
+                    ).use { ps ->
+                        ps.setString(1, ledgerId); ps.setString(2, supplierId)
+                        ps.setLong(3, old["createdAt"] as Long); ps.setString(4, description); ps.setDouble(5, total)
+                        ps.executeUpdate()
+                    }
+                } else {
+                    c.prepareStatement(
+                        "UPDATE supplier_ledger SET description=?,creditForSupplier=?,paidToSupplier=0 WHERE ledgerId=?"
+                    ).use { ps ->
+                        ps.setString(1, description); ps.setDouble(2, total); ps.setString(3, ledgerId); ps.executeUpdate()
+                    }
+                }
+            } else if (existingEntry != null) {
+                c.prepareStatement("DELETE FROM supplier_ledger WHERE ledgerId=?").use {
+                    it.setString(1, ledgerId); it.executeUpdate()
+                }
+            }
+            var running = openingBalance
+            val refreshed = c.prepareStatement(
+                "SELECT ledgerId,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"
+            ).use { ps ->
+                ps.setString(1, supplierId)
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) add(Triple(rs.getString(1), rs.getDouble(2), rs.getDouble(3)))
+                    }
+                }
+            }
+            refreshed.forEach { row ->
+                running += row.second - row.third
+                c.prepareStatement("UPDATE supplier_ledger SET balanceAfter=? WHERE ledgerId=?").use {
+                    it.setDouble(1, running); it.setString(2, row.first); it.executeUpdate()
+                }
+            }
+            c.prepareStatement("UPDATE suppliers SET balanceOwed=?,updatedAt=? WHERE supplierId=?").use { ps ->
+                ps.setDouble(1, running); ps.setLong(2, System.currentTimeMillis()); ps.setString(3, supplierId)
+                ps.executeUpdate()
+            }
+        } else if (paymentMethod == "CREDIT") {
+            val currentBalance = supplier ?: 0.0
+            val balance = currentBalance + total
+            c.prepareStatement("UPDATE suppliers SET balanceOwed=?,updatedAt=? WHERE supplierId=?").use { ps ->
+                ps.setDouble(1, balance); ps.setLong(2, now); ps.setString(3, supplierId); ps.executeUpdate()
             }
             c.prepareStatement(
-                """INSERT OR REPLACE INTO supplier_ledger(ledgerId,supplierId,createdAt,description,creditForSupplier,paidToSupplier,balanceAfter)
+                """INSERT OR IGNORE INTO supplier_ledger(ledgerId,supplierId,createdAt,description,creditForSupplier,paidToSupplier,balanceAfter)
                    VALUES(?,?,?,?,?,0,?)"""
             ).use { ps ->
-                ps.setString(1, "purchase-$purchaseId"); ps.setString(2, supplierId); ps.setLong(3, now)
-                ps.setString(4, "فاتورة مشتريات آجلة ${data.string("purchaseNumber")}")
-                ps.setDouble(5, total); ps.setDouble(6, balance); ps.executeUpdate()
+                ps.setString(1, ledgerId); ps.setString(2, supplierId); ps.setLong(3, now)
+                ps.setString(4, "فاتورة مشتريات آجلة $purchaseNumber"); ps.setDouble(5, total); ps.setDouble(6, balance)
+                ps.executeUpdate()
             }
+        }
+        val oldImage = old?.get("invoiceImagePath")?.toString().orEmpty()
+        if (oldImage.isNotBlank() && oldImage != newImagePath && imageBase64 != null) {
+            runCatching { java.nio.file.Files.deleteIfExists(database.file.parent.resolve(oldImage)) }
         }
     }
 
