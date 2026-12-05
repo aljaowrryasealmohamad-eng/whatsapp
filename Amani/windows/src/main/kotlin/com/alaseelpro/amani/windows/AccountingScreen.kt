@@ -65,8 +65,8 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
     var archiveType by remember { mutableStateOf("ALL") }
     var archiveMethod by remember { mutableStateOf("ALL") }
     var archiveSearch by remember { mutableStateOf("") }
-    val from = runCatching { LocalDate.parse(fromText).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(0L)
-    val to = runCatching { LocalDate.parse(toText).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+    val from = runCatching { LocalDate.parse(fromText).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(-1L)
+    val to = runCatching { LocalDate.parse(toText).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(-1L)
     val dashboard = remember(revision, from, to) { business.accountingDashboard(from, to) }
     val archive = remember(revision, from, to) { business.accountingArchive(from, to) }
     val navy = Color(0xFF162B49)
@@ -197,7 +197,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             Text(title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
                             Button(onClick={
                                 runCatching {
-                                    require(to>from) { "نطاق التاريخ غير صحيح" }
+                                    require(from>=0L && to>from) { "أدخل تاريخي البداية والنهاية بصيغة YYYY-MM-DD وتأكد من صحة النطاق" }
                                     val rows=business.accountingReportRows(type,from,to)
                                     val file=WindowsPdfReportService.createA4(title,type,headers,rows,business.settings(),from,to-1)
                                     business.recordIssuedReport(file.nameWithoutExtension,type,title,from,to-1,
