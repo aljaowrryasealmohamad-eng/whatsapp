@@ -580,6 +580,22 @@ internal class WindowsBusinessRepository(
         }
     }
 
+    fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double) {
+        require(!isBranch) { "إصدار التقارير متاح في الرئيسي فقط" }
+        val now = System.currentTimeMillis()
+        val point = settings().str("pointCode")
+        db.transaction { c ->
+            c.prepareStatement(
+                """INSERT INTO issued_reports(reportRef,reportType,title,branchFilter,dateFromMs,dateToMs,summaryAmount,issuedAt)
+                   VALUES(?,?,?,?,?,?,?,?)"""
+            ).use { ps ->
+                ps.setString(1,reportRef); ps.setString(2,reportType); ps.setString(3,title); ps.setString(4,point)
+                ps.setLong(5,from); ps.setLong(6,to); ps.setDouble(7,summaryAmount); ps.setLong(8,now)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun canSeeCost(): Boolean {
         if (!isBranch) return true
         return db.queryRows("SELECT canAccessPurchases FROM LocalSettingsEntity WHERE id=1").single().int("canAccessPurchases")==1
