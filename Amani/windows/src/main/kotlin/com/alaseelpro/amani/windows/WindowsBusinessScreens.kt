@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -357,6 +358,14 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     var editingPurchase by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var paymentSupplier by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var statementSupplier by remember { mutableStateOf<Map<String,Any?>?>(null) }
+    LaunchedEffect(canSeeCost) {
+        if (!canSeeCost) {
+            paymentSupplier = null
+            statementSupplier = null
+            showPurchaseDialog = false
+            editingPurchase = null
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(tab == "المخزون والأصناف", { tab = "المخزون والأصناف" }, label = { Text("المخزون والأصناف") })
@@ -435,7 +444,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                 .onFailure { onStatus(it.message ?: "تعذر حفظ المورد") }
         }
     )
-    statementSupplier?.let { supplier -> SupplierStatementDialog(
+    if (canSeeCost) statementSupplier?.let { supplier -> SupplierStatementDialog(
         supplierName=supplier["name"].toString(),
         onDismiss={statementSupplier=null},
         onExport={filter->
@@ -444,7 +453,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                 .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف المورد") }
         }
     ) }
-    paymentSupplier?.let { supplier -> SupplierPaymentDialog(
+    if (canSeeCost) paymentSupplier?.let { supplier -> SupplierPaymentDialog(
         supplierName=supplier["name"].toString(),
         onDismiss={paymentSupplier=null},
         onSave={amount,method,note->
@@ -453,7 +462,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                 .onFailure { onStatus(it.message ?: "تعذر تسجيل سند الصرف") }
         }
     ) }
-    if (showPurchaseDialog || editingPurchase != null) {
+    if (canSeeCost && (showPurchaseDialog || editingPurchase != null)) {
         val current = editingPurchase
         PurchaseEditorDialog(
             products = products,
