@@ -136,21 +136,48 @@ class WindowsVisualIntegrationTest {
             assertTrue(branchBusiness.suppliers().isEmpty())
 
             val invoice = branchDb.queryRows(
-                "SELECT invoiceNumber,total,qrPayload FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'"
+                "SELECT * FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'"
             ).single()
-            val receiptLines = listOf(
-                "أرجوان الخير",
-                "إيصال مبيعات تجريبي",
-                "رقم الفاتورة: ${invoice["invoiceNumber"]}",
-                "العميل: عميل اختبار التكامل",
-                "الإجمالي: ${invoice["total"]}",
-                "شكراً لزيارتكم"
-            )
+            val invoiceItems = branchDb.queryRows(
+                "SELECT itemName,quantity,unitPrice,lineTotal FROM InvoiceItemEntity WHERE invoiceUuid='$invoiceId' ORDER BY rowid"
+            ).map { item ->
+                WindowsReceiptItem(
+                    name = item.string("itemName"),
+                    quantity = item.double("quantity"),
+                    unitPrice = item.double("unitPrice"),
+                    lineTotal = item.double("lineTotal")
+                )
+            }
+            val receiptSettings = branchPos.settings()
+            val invoiceSubtotal = invoice.double("subtotal")
+            val invoiceDiscount = invoice.double("discount")
+            val invoiceTax = invoice.double("taxAmount")
+            val taxEnabled = receiptSettings.int("isTaxEnabled") == 1 && invoiceTax > 0.0
             WindowsPrinterManager.writeReceiptPreview(
                 File(output, "windows_receipt_preview.png"),
-                80,
-                receiptLines,
-                invoice["qrPayload"]?.toString().orEmpty()
+                WindowsReceiptData(
+                    storeName = receiptSettings.string("storeName").ifBlank { "أرجوان الخير" },
+                    storeAddress = receiptSettings.string("storeAddress"),
+                    storePhone = receiptSettings.string("storePhone"),
+                    storeLogoPath = receiptSettings.string("storeLogoPath"),
+                    invoiceNumber = invoice.string("invoiceNumber"),
+                    customerName = invoice.string("customerName"),
+                    customerPhone = invoice.string("customerPhone").takeIf { it.isNotBlank() },
+                    pointCode = invoice.string("pointCode"),
+                    paymentMethod = invoice.string("paymentMethod"),
+                    createdAt = invoice.long("createdAt"),
+                    items = invoiceItems,
+                    discount = invoiceDiscount,
+                    subtotal = invoiceSubtotal,
+                    beforeTax = invoiceSubtotal - invoiceDiscount,
+                    taxRate = invoice.double("taxRate"),
+                    taxAmount = invoiceTax,
+                    taxEnabled = taxEnabled,
+                    total = invoice.double("total"),
+                    footerText = receiptSettings.string("footerText"),
+                    qrPayload = if (receiptSettings.int("showQr") == 1) invoice.string("qrPayload") else "",
+                    paperWidthMm = receiptSettings.int("paperWidthMm").let { if (it == 58) 58 else 80 }
+                )
             )
 
             val salesRows = mainBusiness.accountingReportRows("SALES", 0L, Long.MAX_VALUE)
