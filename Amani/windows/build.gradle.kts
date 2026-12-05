@@ -7,9 +7,50 @@ plugins {
 group = "com.alaseelpro.amani"
 version = "1.0.0"
 
+val appRole = providers.gradleProperty("appRole").orElse("mainHub").get()
+require(appRole == "mainHub" || appRole == "branchPos") {
+    "appRole must be mainHub or branchPos"
+}
+val roomSchemaIdentityHash = providers.gradleProperty("roomSchemaIdentityHash").orElse("").get()
+
 repositories {
     google()
     mavenCentral()
+}
+
+val generatedRoleDir = layout.buildDirectory.dir("generated/role/kotlin")
+val generateRoleConfig by tasks.registering {
+    val outputDir = generatedRoleDir
+    inputs.property("appRole", appRole)
+    inputs.property("roomSchemaIdentityHash", roomSchemaIdentityHash)
+    outputs.dir(outputDir)
+    doLast {
+        val packageDir = outputDir.get().dir("com/alaseelpro/amani/windows").asFile
+        packageDir.mkdirs()
+        packageDir.resolve("RoleConfig.kt").writeText(
+            """
+            package com.alaseelpro.amani.windows
+
+            internal object RoleConfig {
+                const val APP_ROLE: String = "$appRole"
+                const val ROOM_SCHEMA_IDENTITY_HASH: String = "$roomSchemaIdentityHash"
+                const val IS_BRANCH_APP: Boolean = APP_ROLE == "branchPos"
+                const val APP_NAME: String = if (IS_BRANCH_APP) "فرع أرجوان الخير" else "أرجوان الخير"
+            }
+            """.trimIndent()
+        )
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+    sourceSets.named("main") {
+        kotlin.srcDir(generatedRoleDir)
+    }
+}
+
+tasks.named("compileKotlin") {
+    dependsOn(generateRoleConfig)
 }
 
 dependencies {
@@ -17,6 +58,8 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("org.xerial:sqlite-jdbc:3.47.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
 }
 
@@ -26,17 +69,13 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
-            packageName = "ArjwanAlkhair"
+            packageName = if (appRole == "branchPos") "Far3ArjwanAlkhair" else "ArjwanAlkhair"
             packageVersion = "1.0.0"
 
             windows {
-                menuGroup = "أرجوان الخير"
+                menuGroup = if (appRole == "branchPos") "فرع أرجوان الخير" else "أرجوان الخير"
                 shortcut = true
             }
         }
     }
-}
-
-kotlin {
-    jvmToolchain(17)
 }
