@@ -66,6 +66,9 @@ internal class WindowsBusinessRepository(
     fun purchases(): List<Map<String, Any?>> =
         db.queryRows("SELECT * FROM purchases ORDER BY createdAt DESC")
 
+    fun purchaseItems(purchaseUuid: String): List<Map<String, Any?>> =
+        db.queryRows("SELECT * FROM purchase_items WHERE purchaseUuid=? ORDER BY rowid") { it.setString(1,purchaseUuid) }
+
     fun supplierLedger(supplierId: String): List<Map<String, Any?>> =
         db.queryRows("SELECT * FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt,ledgerId") {
             it.setString(1, supplierId)
