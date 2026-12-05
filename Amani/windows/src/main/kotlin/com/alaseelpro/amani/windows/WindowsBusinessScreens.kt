@@ -82,6 +82,7 @@ internal fun ManualPosScreen(
     var allowCreditOverride by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var lastInvoiceId by remember { mutableStateOf<String?>(null) }
+    var lastInvoicePdf by remember { mutableStateOf<java.io.File?>(null) }
     var showCustomerDialog by remember { mutableStateOf(false) }
     val cart = remember { mutableStateListOf<WindowsSaleLine>() }
     val chosen = customers.firstOrNull { it["customerId"]?.toString() == selectedCustomer }
@@ -104,7 +105,13 @@ internal fun ManualPosScreen(
                     Text("الفاتورة محفوظة — $invoiceId", fontWeight = FontWeight.Bold, color = navy)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { runCatching { business.printInvoiceThermal(invoiceId) }.onSuccess { onStatus("تم إرسال الإيصال للطابعة") }.onFailure { onStatus(it.message ?: "فشلت الطباعة") } }) { Text("طباعة حرارية") }
-                        Button(onClick = { runCatching { business.createInvoicePdf(invoiceId) }.onSuccess { onStatus("تم حفظ PDF: ${it.absolutePath}") }.onFailure { onStatus(it.message ?: "تعذر إنشاء PDF") } }) { Text("حفظ PDF") }
+                        Button(onClick = { runCatching { business.createInvoicePdf(invoiceId) }.onSuccess { lastInvoicePdf=it; onStatus("تم حفظ PDF: ${it.absolutePath}") }.onFailure { onStatus(it.message ?: "تعذر إنشاء PDF") } }) { Text("حفظ PDF") }
+                    }
+                    lastInvoicePdf?.let { pdf ->
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick={runCatching{WindowsPrinterManager.printPdf(pdf)}.onSuccess{onStatus("تم إرسال PDF للطابعة الافتراضية")}.onFailure{onStatus(it.message?:"فشلت طباعة PDF")}}){Text("طباعة PDF")}
+                            TextButton(onClick={runCatching{WindowsPrinterManager.openPdfFolder(pdf)}.onFailure{onStatus(it.message?:"تعذر فتح مجلد PDF")}}){Text("فتح مجلد PDF")}
+                        }
                     }
                 }
             }
