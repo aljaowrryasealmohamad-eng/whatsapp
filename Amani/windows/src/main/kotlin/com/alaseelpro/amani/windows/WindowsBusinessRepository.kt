@@ -325,6 +325,7 @@ internal class WindowsBusinessRepository(
         }
         require(lines.all { it.itemName.isNotBlank() && it.quantity>0 && it.unitCost.isFinite() && it.unitCost>=0.0 &&
             it.sellingPrice.isFinite() && it.sellingPrice>=0.0 }) { "تفاصيل المشتريات غير صحيحة" }
+        val imageBase64 = encodePurchaseImageJpeg(imagePath)
         val id = purchaseUuid ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         db.transaction { c ->
@@ -428,7 +429,7 @@ internal class WindowsBusinessRepository(
                     addProperty("supplierId",supplierId); addProperty("supplierName",supplier.str("name")); addProperty("paymentMethod",paymentMethod)
                     addProperty("subtotal",subtotal); addProperty("discount",discount); addProperty("total",total)
                     addProperty("createdAt",now); addProperty("invoiceDate",invoiceDate)
-                    addProperty("invoiceImageJpegBase64",encodePurchaseImageJpeg(imagePath))
+                    addProperty("invoiceImageJpegBase64",imageBase64)
                     add("items",itemArray)
                 }
                 insertOutbox(c,if(old==null)"PURCHASE_PUSH" else "PURCHASE_UPDATE_PUSH",id,gson.toJson(payload),now)
