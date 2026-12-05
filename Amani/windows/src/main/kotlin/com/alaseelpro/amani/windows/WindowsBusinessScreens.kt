@@ -348,8 +348,8 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     var revision by remember { mutableIntStateOf(0) }
     var tab by remember { mutableStateOf("المخزون والأصناف") }
     val canSeeCost = business.canSeeCost()
-    val products = remember(revision) { business.products() }
-    val suppliers = remember(revision) { business.suppliers() }
+    val products = remember(revision, canSeeCost) { business.products() }
+    val suppliers = remember(revision, canSeeCost) { business.suppliers() }
     var showProductDialog by remember { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var showSupplierDialog by remember { mutableStateOf(false) }
