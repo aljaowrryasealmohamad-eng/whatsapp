@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner\nimport androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +59,8 @@ fun AccountingScreen() {
     var busy by remember { mutableStateOf(false) }
     var archiveType by rememberSaveable { mutableStateOf("ALL") }
     var archivePayment by rememberSaveable { mutableStateOf("ALL") }
-    var archiveSearch by rememberSaveable { mutableStateOf("") }\n    var previewPdf by remember { mutableStateOf<File?>(null) }
+    var archiveSearch by rememberSaveable { mutableStateOf("") }
+    var previewPdf by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(Unit) { branchCodes = withContext(Dispatchers.IO) { dao.getAllBranchesOnce().map { it.pointCode }.distinct().sorted() } }
     LaunchedEffect(fromMs, toMs, branch) {
@@ -203,7 +205,8 @@ fun AccountingScreen() {
         }
         }
     }
-    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }\n    if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
+    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }
+    if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
         scope.launch {
             busy = true
             runCatching {
@@ -536,4 +539,5 @@ fun AccountingScreen() {
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
-\nprivate fun archiveTypeLabel(type: String): String = when (type) { "SALES" -> "فاتورة مبيعات"; "PURCHASES" -> "فاتورة مشتريات"; "RECEIPT" -> "سند قبض"; "PAYMENT" -> "سند صرف"; "EXPENSES" -> "سند مصروف"; else -> "تقرير PDF" }\n
+
+private fun archiveTypeLabel(type: String): String = when (type) { "SALES" -> "فاتورة مبيعات"; "PURCHASES" -> "فاتورة مشتريات"; "RECEIPT" -> "سند قبض"; "PAYMENT" -> "سند صرف"; "EXPENSES" -> "سند مصروف"; else -> "تقرير PDF" }
