@@ -469,6 +469,69 @@ internal class WindowsBusinessRepository(
         return id
     }
 
+    fun savePrinterConfig(host: String, port: Int, paperWidthMm: Int) {
+        require(host.isNotBlank() && port in 1..65535 && paperWidthMm in setOf(58,80,210)) { "إعدادات الطابعة غير صحيحة" }
+        db.transaction { c ->
+            c.prepareStatement("UPDATE LocalSettingsEntity SET printerType='WIFI',printerIp=?,printerPort=?,paperWidthMm=? WHERE id=1").use { ps ->
+                ps.setString(1,host.trim()); ps.setInt(2,port); ps.setInt(3,paperWidthMm); check(ps.executeUpdate()==1)
+            }
+        }
+    }
+
+    fun printInvoiceThermal(invoiceUuid: String) {
+        val invoice = db.queryRows("SELECT * FROM InvoiceEntity WHERE invoiceUuid=?") { it.setString(1,invoiceUuid) }.singleOrNull()
+            ?: error("الفاتورة غير موجودة")
+        val items = db.queryRows("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid=? ORDER BY rowid") { it.setString(1,invoiceUuid) }
+        val s = settings()
+        val extras = taxExtras()
+        val taxEnabled = s.int("isTaxEnabled") == 1
+        val now = invoice.long("createdAt")
+        val taxQr = if (taxEnabled && extras.sellerVatNumber.isNotBlank()) {
+            WindowsPrinterManager.zatcaTlvBase64(
+                s.str("storeName"), extras.sellerVatNumber,
+                java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneOffset.UTC)),
+                invoice.num("total").toString(), invoice.num("taxAmount").toString()
+            )
+        } else invoice.str("qrPayload")
+        val lines = buildList {
+            add(s.str("storeName").ifBlank { "أرجوان الخير" })
+            add(s.str("storeAddress")); add(s.str("storePhone"))
+            add("فاتورة: ${invoice.str("invoiceNumber")}")
+            add("العميل: ${invoice.str("customerName")}")
+            add("التاريخ: " + java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(now)))
+            add("------------------------------")
+            items.forEach { add("${it.str("itemName")}  ${it.num("quantity")} × ${it.num("unitPrice")} = ${it.num("lineTotal")}") }
+            add("------------------------------")
+            add("المجموع: ${invoice.num("subtotal")}")
+            add("الخصم: ${invoice.num("discount")}")
+            if (taxEnabled) add("الضريبة ${invoice.num("taxRate")}%: ${invoice.num("taxAmount")}")
+            add("الإجمالي: ${invoice.num("total")}")
+            add("طريقة الدفع: ${invoice.str("paymentMethod")}")
+            if (s.str("footerText").isNotBlank()) add(s.str("footerText"))
+        }.filter { it.isNotBlank() }
+        WindowsPrinterManager.printThermalTcp(
+            s.str("printerIp"), s.int("printerPort").takeIf { it > 0 } ?: 9100,
+            s.int("paperWidthMm").takeIf { it == 58 || it == 80 } ?: 58,
+            lines, taxQr
+        )
+    }
+
+    fun createInvoicePdf(invoiceUuid: String): java.io.File {
+        val invoice = db.queryRows("SELECT * FROM InvoiceEntity WHERE invoiceUuid=?") { it.setString(1,invoiceUuid) }.singleOrNull()
+            ?: error("الفاتورة غير موجودة")
+        val items = db.queryRows("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid=? ORDER BY rowid") { it.setString(1,invoiceUuid) }
+        val rows = items.map { listOf(it.str("itemName"),it.num("quantity").toString(),it.num("unitPrice").toString(),it.num("lineTotal").toString()) } +
+            listOf(listOf("المجموع","", "",invoice.num("subtotal").toString()),
+                listOf("الخصم","", "",invoice.num("discount").toString()),
+                listOf("الضريبة","", "",invoice.num("taxAmount").toString()),
+                listOf("الإجمالي","", "",invoice.num("total").toString()))
+        return WindowsPdfReportService.createA4(
+            "فاتورة مبيعات ${invoice.str("invoiceNumber")}", "INVOICE",
+            listOf("الصنف","الكمية","سعر الوحدة","الإجمالي"), rows, settings(),
+            invoice.long("createdAt"), invoice.long("createdAt")
+        )
+    }
+
     fun saveIdentityAndTax(
         storeName: String, departmentName: String, storeAddress: String, storePhone: String,
         storeEmail: String, storeWebsite: String, storeLogoPath: String, isTaxEnabled: Boolean,
