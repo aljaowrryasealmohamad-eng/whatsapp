@@ -158,7 +158,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     val discount = if (discountValid) discountValue!! else 0.0
     val taxableAmount = (subtotal - discount).coerceAtLeast(0.0)
     val taxEnabled = settings?.isTaxEnabled == true
-    val canManageTax = settings?.isMainPoint == true && !BuildConfig.IS_BRANCH_APP
     val appliedTaxRate = if (taxEnabled) (settings?.taxRate ?: 0.0).coerceIn(0.0, 100.0) else 0.0
     val taxAmount = kotlin.math.round(taxableAmount * appliedTaxRate) / 100.0
     val total = taxableAmount + taxAmount

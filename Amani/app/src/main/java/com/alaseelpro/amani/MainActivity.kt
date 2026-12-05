@@ -51,21 +51,23 @@ class MainActivity : ComponentActivity() {
             allFilesAccess.value = DatabaseBackupManager.hasAllFilesAccess()
             val localDb = getDatabasePath("arjwan_alkhair_pos.db")
             if (!localDb.isFile || localDb.length() == 0L) {
-                if (allFilesAccess.value && !hasCheckedAutoRestore) {
-                    hasCheckedAutoRestore = true
-                    val restoreResult = runCatching {
-                        runBlocking(Dispatchers.IO) {
-                            DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                if (allFilesAccess.value) {
+                    if (!hasCheckedAutoRestore) {
+                        hasCheckedAutoRestore = true
+                        val restoreResult = runCatching {
+                            runBlocking(Dispatchers.IO) {
+                                DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
+                            }
+                        }
+                        if (restoreResult.getOrDefault(false)) {
+                            restoreNotice.value = "تم التعرّف على ملف قاعدة البيانات السابق واستعادة سجلاتك تلقائياً ✓"
+                        } else if (restoreResult.isFailure) {
+                            restoreNotice.value = "تعذرت الاستعادة التلقائية؛ لم يتم استبدال أي قاعدة بيانات موجودة."
                         }
                     }
                     databaseReady.value = true
-                    if (restoreResult.getOrDefault(false)) {
-                        restoreNotice.value = "تم التعرّف على ملف قاعدة البيانات السابق واستعادة سجلاتك تلقائياً ✓"
-                    } else if (restoreResult.isFailure) {
-                        restoreNotice.value = "تعذرت الاستعادة التلقائية؛ لم يتم استبدال أي قاعدة بيانات موجودة."
-                    }
                 } else {
-                    // Do not let Room create a new empty database before the user has had a chance to restore.
+                    // Keep Room from creating a database until the first restore check can run.
                     databaseReady.value = false
                 }
             }
