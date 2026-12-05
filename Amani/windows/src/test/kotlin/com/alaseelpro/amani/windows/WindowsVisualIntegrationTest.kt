@@ -179,6 +179,26 @@ class WindowsVisualIntegrationTest {
                 )
             }
             val receiptSettings = branchPos.settings()
+            // A deterministic test-only store logo proves the receipt renderer embeds and centers a logo.
+            val visualLogoFile = File(root.toFile(), "windows_visual_test_store_logo.png")
+            val visualLogo = java.awt.image.BufferedImage(480, 160, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val logoGraphics = visualLogo.createGraphics()
+            try {
+                logoGraphics.color = java.awt.Color.WHITE
+                logoGraphics.fillRect(0, 0, visualLogo.width, visualLogo.height)
+                logoGraphics.color = java.awt.Color.BLACK
+                logoGraphics.stroke = java.awt.BasicStroke(6f)
+                logoGraphics.drawRoundRect(8, 8, visualLogo.width - 16, visualLogo.height - 16, 28, 28)
+                logoGraphics.font = java.awt.Font("Tahoma", java.awt.Font.BOLD, 54)
+                val logoText = "أرجوان الخير"
+                val metrics = logoGraphics.fontMetrics
+                logoGraphics.drawString(logoText, (visualLogo.width - metrics.stringWidth(logoText)) / 2, 100)
+            } finally {
+                logoGraphics.dispose()
+            }
+            check(ImageIO.write(visualLogo, "png", visualLogoFile)) { "Could not create visual test store logo" }
+            visualLogo.flush()
+            assertTrue(visualLogoFile.isFile && visualLogoFile.length() > 1000, "Experimental store logo was not created")
             val invoiceSubtotal = invoice.double("subtotal")
             val invoiceDiscount = invoice.double("discount")
             val invoiceTax = invoice.double("taxAmount")
@@ -189,7 +209,7 @@ class WindowsVisualIntegrationTest {
                     storeName = receiptSettings.string("storeName").ifBlank { "أرجوان الخير" },
                     storeAddress = receiptSettings.string("storeAddress"),
                     storePhone = receiptSettings.string("storePhone"),
-                    storeLogoPath = receiptSettings.string("storeLogoPath"),
+                    storeLogoPath = visualLogoFile.absolutePath,
                     invoiceNumber = invoice.string("invoiceNumber"),
                     customerName = invoice.string("customerName"),
                     customerPhone = invoice.string("customerPhone").takeIf { it.isNotBlank() },
