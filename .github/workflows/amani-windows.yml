@@ -36,15 +36,17 @@ jobs:
             throw "Room PosDatabase_Impl was not generated; cannot guarantee Android database compatibility."
           }
           $allText = ($generated | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
-          $identityLine = ($allText -split "`n" | Where-Object { $_ -match "getIdentityHash|_hash" } | Select-Object -First 1)
-          $match = [regex]::Match($identityLine, '"([0-9a-fA-F]{32})"')
-          if (-not $match.Success) {
-            $match = [regex]::Match($allText, 'getIdentityHash[\s\S]{0,180}?"([0-9a-fA-F]{32})"')
+          Write-Host "Generated Room implementation files:"
+          $generated | ForEach-Object { Write-Host $_.FullName }
+          $hashMatches = [regex]::Matches($allText, '"([0-9a-fA-F]{32})"')
+          if ($hashMatches.Count -lt 1) {
+            Select-String -Path $generated.FullName -Pattern "RoomOpenHelper|identityHash|hash" -Context 1,2 |
+              ForEach-Object { Write-Host $_.ToString() }
+            throw "Could not extract the 32-character Room v16 identity hash from PosDatabase_Impl."
           }
-          if (-not $match.Success) {
-            throw "Could not extract Room v16 identity hash from generated Android code."
-          }
-          "ROOM_SCHEMA_IDENTITY_HASH=$($match.Groups[1].Value)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # RoomOpenHelper receives the current identity hash before the legacy hash.
+          $roomHash = $hashMatches[0].Groups[1].Value
+          "ROOM_SCHEMA_IDENTITY_HASH=$roomHash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Extracted Room identity hash: $($match.Groups[1].Value)"
 
       - name: Run Windows channel compatibility tests
