@@ -1,6 +1,5 @@
 package com.alaseelpro.amani.windows
 
-import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -25,7 +24,6 @@ class WindowsBusinessRepositoryTest {
                 "CREDIT",
                 true
             )
-            assertEquals(1, db.queryRows("SELECT invoiceUuid FROM InvoiceEntity WHERE invoiceUuid=?",).size)
             val invoice = db.queryRows("SELECT * FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'").single()
             assertEquals(50.0, (invoice["total"] as Number).toDouble())
             val stock = db.queryRows("SELECT stockQty FROM ProductEntity WHERE productId='$productId'").single()
