@@ -520,27 +520,44 @@ private fun CustomerEditorDialog(
 }
 
 @Composable
-private fun ReceiptDialog(customerName: String,onDismiss:()->Unit,onSave:(Double,String,String?)->Unit) {
-    var amount by remember { mutableStateOf("") }; var method by remember { mutableStateOf("CASH") }; var note by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest=onDismiss,title={Text("سند قبض — $customerName")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            OutlinedTextField(amount,{amount=it},label={Text("المبلغ")})
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")})
-                FilterChip(method=="BANK_TRANSFER",{method="BANK_TRANSFER"},label={Text("تحويل")})
-                FilterChip(method=="MADA",{method="MADA"},label={Text("شبكة")})
+private fun ReceiptDialog(
+    customerName: String,
+    onDismiss: () -> Unit,
+    onSave: (Double, String, String?) -> Unit
+) {
+    var amount by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("CASH") }
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("سند قبض — $customerName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(amount, { amount = it }, label = { Text("المبلغ") })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(method == "CASH", { method = "CASH" }, label = { Text("نقدي") })
+                    FilterChip(method == "BANK_TRANSFER", { method = "BANK_TRANSFER" }, label = { Text("تحويل") })
+                    FilterChip(method == "MADA", { method = "MADA" }, label = { Text("شبكة") })
+                }
+                OutlinedTextField(note, { note = it }, label = { Text("ملاحظات") })
             }
-            OutlinedTextField(note,{note=it},label={Text("ملاحظات")})
-        }
-    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note) } ?: Unit){Text("تسجيل السند")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+        },
+        confirmButton = {
+            Button(onClick = {
+                val value = amount.toDoubleOrNull()
+                if (value != null && value > 0.0 && value.isFinite()) onSave(value, method, note)
+            }) { Text("تسجيل السند") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
 private fun ProductEditorDialog(
-    canSeeCost:Boolean,
-    initialProduct:Map<String,Any?>?=null,
-    onDismiss:()->Unit,
-    onSave:(String?,String,String?,Double,Double,Int,Int)->Unit
+    canSeeCost: Boolean,
+    initialProduct: Map<String, Any?>? = null,
+    onDismiss: () -> Unit,
+    onSave: (String?, String, String?, Double, Double, Int, Int) -> Unit
 ) {
     var name by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("name")?.toString().orEmpty()) }
     var barcode by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("barcode")?.toString().orEmpty()) }
@@ -548,142 +565,247 @@ private fun ProductEditorDialog(
     var cost by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("costPrice")?.toString() ?: "0") }
     var stock by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("stockQty")?.toString() ?: "0") }
     var min by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("minStockAlert")?.toString() ?: "5") }
-    AlertDialog(onDismissRequest=onDismiss,title={Text(if(initialProduct==null)"إضافة صنف" else "تعديل الصنف")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(name,{name=it},label={Text("اسم الصنف")})
-            OutlinedTextField(barcode,{barcode=it},label={Text("الباركود")})
-            OutlinedTextField(price,{price=it},label={Text("سعر البيع للعميل")})
-            if(canSeeCost) OutlinedTextField(cost,{cost=it},label={Text("سعر التكلفة")})
-            OutlinedTextField(stock,{stock=it},label={Text("الكمية المتاحة")})
-            OutlinedTextField(min,{min=it},label={Text("حد التنبيه")})
-        }
-    },confirmButton={Button(onClick={
-        val p=price.toDoubleOrNull();val c=cost.toDoubleOrNull()?:0.0;val q=stock.toIntOrNull();val m=min.toIntOrNull()
-        if(name.isNotBlank()&&p!=null&&p.isFinite()&&q!=null&&m!=null)onSave(initialProduct?.get("productId")?.toString(),name,barcode.ifBlank{null},p,c,q,m)
-    }){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
-}
-
-@Composable
-private fun SupplierStatementDialog(supplierName:String,onDismiss:()->Unit,onExport:(String)->Unit) {
-    var filter by remember { mutableStateOf("ALL") }
-    AlertDialog(onDismissRequest=onDismiss,title={Text("كشف حساب المورد — $supplierName")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text("تصفية حركة المورد حسب طريقة الدفع")
-            listOf("ALL" to "الكل","CREDIT" to "الآجل فقط","CARD" to "الشبكة فقط","CASH" to "النقد فقط").forEach{(code,label)->
-                FilterChip(filter==code,{filter=code},label={Text(label)})
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialProduct == null) "إضافة صنف" else "تعديل الصنف") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم الصنف") })
+                OutlinedTextField(barcode, { barcode = it }, label = { Text("الباركود") })
+                OutlinedTextField(price, { price = it }, label = { Text("سعر البيع للعميل") })
+                if (canSeeCost) OutlinedTextField(cost, { cost = it }, label = { Text("سعر التكلفة") })
+                OutlinedTextField(stock, { stock = it }, label = { Text("الكمية المتاحة") })
+                OutlinedTextField(min, { min = it }, label = { Text("حد التنبيه") })
             }
-        }
-    },confirmButton={Button(onClick={onExport(filter)}){Text("تصدير A4 PDF")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+        },
+        confirmButton = {
+            Button(onClick = {
+                val p = price.toDoubleOrNull()
+                val c = cost.toDoubleOrNull() ?: 0.0
+                val q = stock.toIntOrNull()
+                val m = min.toIntOrNull()
+                if (name.isNotBlank() && p != null && p.isFinite() && q != null && m != null) {
+                    onSave(initialProduct?.get("productId")?.toString(), name, barcode.ifBlank { null }, p, c, q, m)
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
-private fun SupplierPaymentDialog(supplierName:String,onDismiss:()->Unit,onSave:(Double,String,String?)->Unit) {
+private fun SupplierStatementDialog(
+    supplierName: String,
+    onDismiss: () -> Unit,
+    onExport: (String) -> Unit
+) {
+    var filter by remember { mutableStateOf("ALL") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("كشف حساب المورد — $supplierName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("تصفية حركة المورد حسب طريقة الدفع")
+                listOf("ALL" to "الكل", "CREDIT" to "الآجل فقط", "CARD" to "الشبكة فقط", "CASH" to "النقد فقط").forEach { (code, label) ->
+                    FilterChip(filter == code, { filter = code }, label = { Text(label) })
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onExport(filter) }) { Text("تصدير A4 PDF") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
+}
+
+@Composable
+private fun SupplierPaymentDialog(
+    supplierName: String,
+    onDismiss: () -> Unit,
+    onSave: (Double, String, String?) -> Unit
+) {
     var amount by remember { mutableStateOf("") }
     var method by remember { mutableStateOf("CASH") }
     var note by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest=onDismiss,title={Text("سند صرف — $supplierName")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(amount,{amount=it},label={Text("المبلغ")})
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")})
-                FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")})
-                FilterChip(method=="BANK_TRANSFER",{method="BANK_TRANSFER"},label={Text("تحويل")})
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("سند صرف — $supplierName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(amount, { amount = it }, label = { Text("المبلغ") })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(method == "CASH", { method = "CASH" }, label = { Text("نقدي") })
+                    FilterChip(method == "CARD", { method = "CARD" }, label = { Text("شبكة") })
+                    FilterChip(method == "BANK_TRANSFER", { method = "BANK_TRANSFER" }, label = { Text("تحويل") })
+                }
+                OutlinedTextField(note, { note = it }, label = { Text("ملاحظات") })
             }
-            OutlinedTextField(note,{note=it},label={Text("ملاحظات")})
-        }
-    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note)}?:Unit){Text("تسجيل سند الصرف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+        },
+        confirmButton = {
+            Button(onClick = {
+                val value = amount.toDoubleOrNull()
+                if (value != null && value > 0.0 && value.isFinite()) onSave(value, method, note)
+            }) { Text("تسجيل سند الصرف") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
-private fun SupplierEditorDialog(onDismiss:()->Unit,onSave:(String,String,String)->Unit) {
-    var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var notes by remember{mutableStateOf("")}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("إضافة مورد")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedTextField(name,{name=it},label={Text("اسم المورد")})
-            OutlinedTextField(phone,{phone=it},label={Text("الجوال")})
-            OutlinedTextField(notes,{notes=it},label={Text("ملاحظات")})
-        }
-    },confirmButton={Button(onClick={if(name.isNotBlank())onSave(name,phone,notes)}){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+private fun SupplierEditorDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة مورد") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم المورد") })
+                OutlinedTextField(phone, { phone = it }, label = { Text("الجوال") })
+                OutlinedTextField(notes, { notes = it }, label = { Text("ملاحظات") })
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotBlank()) onSave(name, phone, notes) }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
 
 @Composable
 private fun PurchaseEditorDialog(
-    products:List<Map<String,Any?>>,
-    suppliers:List<Map<String,Any?>>,
-    initialPurchase:Map<String,Any?>?=null,
-    initialItems:List<Map<String,Any?>>=emptyList(),
-    onDismiss:()->Unit,
-    onSave:(String?,String,String,String,Double,List<WindowsPurchaseLine>,Long,String)->Unit
+    products: List<Map<String, Any?>>,
+    suppliers: List<Map<String, Any?>>,
+    initialPurchase: Map<String, Any?>? = null,
+    initialItems: List<Map<String, Any?>> = emptyList(),
+    onDismiss: () -> Unit,
+    onSave: (String?, String, String, String, Double, List<WindowsPurchaseLine>, Long, String) -> Unit
 ) {
-    var supplierId by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(initialPurchase?.get("supplierId")?.toString() ?: suppliers.firstOrNull()?.get("supplierId")?.toString().orEmpty()) }
+    var supplierId by remember(initialPurchase?.get("purchaseUuid")) {
+        mutableStateOf(initialPurchase?.get("supplierId")?.toString() ?: suppliers.firstOrNull()?.get("supplierId")?.toString().orEmpty())
+    }
     var method by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(initialPurchase?.get("paymentMethod")?.toString() ?: "CASH") }
     var invoiceRef by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(initialPurchase?.get("supplierInvoiceRef")?.toString().orEmpty()) }
     var discount by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(initialPurchase?.get("discount")?.toString() ?: "0") }
-    var dateText by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(
-        initialPurchase?.get("invoiceDate")?.let { java.text.SimpleDateFormat("yyyy-MM-dd",Locale.US).format(java.util.Date((it as Number).toLong())) } ?: java.time.LocalDate.now().toString()
-    ) }
+    var dateText by remember(initialPurchase?.get("purchaseUuid")) {
+        mutableStateOf(initialPurchase?.get("invoiceDate")?.let {
+            java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date((it as Number).toLong()))
+        } ?: java.time.LocalDate.now().toString())
+    }
     var image by remember(initialPurchase?.get("purchaseUuid")) { mutableStateOf(initialPurchase?.get("invoiceImagePath")?.toString().orEmpty()) }
-    var productId by remember { mutableStateOf("") };var name by remember { mutableStateOf("") }
-    var qty by remember { mutableStateOf("1") };var cost by remember { mutableStateOf("") };var selling by remember { mutableStateOf("") }
-    var updateSelling by remember { mutableStateOf(true) };var supplierMenu by remember { mutableStateOf(false) };var productMenu by remember { mutableStateOf(false) }
-    val lines=remember(initialPurchase?.get("purchaseUuid")) {
+    var productId by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var qty by remember { mutableStateOf("1") }
+    var cost by remember { mutableStateOf("") }
+    var selling by remember { mutableStateOf("") }
+    var updateSelling by remember { mutableStateOf(true) }
+    var supplierMenu by remember { mutableStateOf(false) }
+    var productMenu by remember { mutableStateOf(false) }
+    val lines = remember(initialPurchase?.get("purchaseUuid")) {
         mutableStateListOf<WindowsPurchaseLine>().apply {
             initialItems.forEach { item ->
-                add(WindowsPurchaseLine(
-                    item["itemName"]?.toString().orEmpty(),
-                    (item["quantity"] as? Number)?.toInt() ?: 1,
-                    (item["unitCost"] as? Number)?.toDouble() ?: 0.0,
-                    item["productId"]?.toString(),
-                    (item["updateSellingPrice"] as? Number)?.toInt()==1,
-                    (item["sellingPrice"] as? Number)?.toDouble() ?: 0.0
-                ))
+                add(
+                    WindowsPurchaseLine(
+                        item["itemName"]?.toString().orEmpty(),
+                        (item["quantity"] as? Number)?.toInt() ?: 1,
+                        (item["unitCost"] as? Number)?.toDouble() ?: 0.0,
+                        item["productId"]?.toString(),
+                        (item["updateSellingPrice"] as? Number)?.toInt() == 1,
+                        (item["sellingPrice"] as? Number)?.toDouble() ?: 0.0
+                    )
+                )
             }
         }
     }
-    AlertDialog(onDismissRequest=onDismiss,title={Text(if(initialPurchase==null)"فاتورة مشتريات جديدة" else "تعديل فاتورة المشتريات")},text={
-        Column(Modifier.height(510.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Box {
-                OutlinedButton(onClick={supplierMenu=true},modifier=Modifier.fillMaxWidth()) { Text(suppliers.firstOrNull{it["supplierId"]==supplierId}?.get("name")?.toString() ?: "اختر المورد") }
-                DropdownMenu(supplierMenu,{supplierMenu=false}) { suppliers.forEach{s->DropdownMenuItem(text={Text(s["name"].toString())},onClick={supplierId=s["supplierId"].toString();supplierMenu=false})} }
-            }
-            OutlinedTextField(invoiceRef,{invoiceRef=it},label={Text("مرجع فاتورة المورد")})
-            OutlinedTextField(dateText,{dateText=it},label={Text("تاريخ الفاتورة YYYY-MM-DD")})
-            Box {
-                OutlinedButton(onClick={productMenu=true},modifier=Modifier.fillMaxWidth()) { Text(products.firstOrNull{it["productId"]==productId}?.get("name")?.toString() ?: "اختر صنفاً من المخزون (اختياري)") }
-                DropdownMenu(productMenu,{productMenu=false}) { products.forEach{p->DropdownMenuItem(text={Text(p["name"].toString())},onClick={
-                    productId=p["productId"].toString();name=p["name"].toString();cost=p["costPrice"].toString();selling=p["price"].toString();productMenu=false
-                })} }
-            }
-            OutlinedTextField(name,{name=it},label={Text("وصف الصنف")})
-            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(qty,{qty=it},Modifier.weight(1f),label={Text("الكمية")})
-                OutlinedTextField(cost,{cost=it},Modifier.weight(1f),label={Text("سعر التكلفة")})
-                OutlinedTextField(selling,{selling=it},Modifier.weight(1f),label={Text("سعر البيع")})
-            }
-            FilterChip(updateSelling,{updateSelling=!updateSelling},label={Text("تحديث سعر البيع من الفاتورة")})
-            Button(onClick={
-                val q=qty.toIntOrNull();val c=cost.toDoubleOrNull();val s=selling.toDoubleOrNull()
-                if(name.isNotBlank()&&q!=null&&q>0&&c!=null&&c>=0&&s!=null&&s>=0) {
-                    lines.add(WindowsPurchaseLine(name.trim(),q,c,productId.ifBlank{null},updateSelling,s))
-                    productId="";name="";qty="1";cost="";selling=""
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialPurchase == null) "فاتورة مشتريات جديدة" else "تعديل فاتورة المشتريات") },
+        text = {
+            Column(Modifier.height(510.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                    OutlinedButton(onClick = { supplierMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(suppliers.firstOrNull { it["supplierId"] == supplierId }?.get("name")?.toString() ?: "اختر المورد")
+                    }
+                    DropdownMenu(supplierMenu, { supplierMenu = false }) {
+                        suppliers.forEach { supplier ->
+                            DropdownMenuItem(
+                                text = { Text(supplier["name"].toString()) },
+                                onClick = { supplierId = supplier["supplierId"].toString(); supplierMenu = false }
+                            )
+                        }
+                    }
                 }
-            },modifier=Modifier.fillMaxWidth()){Text("إضافة الصنف إلى الفاتورة")}
-            lines.forEachIndexed { index,line ->
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("${line.itemName} — ${line.quantity} × ${businessMoney(line.unitCost)}",Modifier.weight(1f),fontSize=12.sp)
-                    TextButton(onClick={lines.removeAt(index)}){Text("حذف")}
+                OutlinedTextField(invoiceRef, { invoiceRef = it }, label = { Text("مرجع فاتورة المورد") })
+                OutlinedTextField(dateText, { dateText = it }, label = { Text("تاريخ الفاتورة YYYY-MM-DD") })
+                Box {
+                    OutlinedButton(onClick = { productMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(products.firstOrNull { it["productId"] == productId }?.get("name")?.toString() ?: "اختر صنفاً من المخزون (اختياري)")
+                    }
+                    DropdownMenu(productMenu, { productMenu = false }) {
+                        products.forEach { product ->
+                            DropdownMenuItem(
+                                text = { Text(product["name"].toString()) },
+                                onClick = {
+                                    productId = product["productId"].toString()
+                                    name = product["name"].toString()
+                                    cost = product["costPrice"].toString()
+                                    selling = product["price"].toString()
+                                    productMenu = false
+                                }
+                            )
+                        }
+                    }
                 }
+                OutlinedTextField(name, { name = it }, label = { Text("وصف الصنف") })
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text("الكمية") })
+                    OutlinedTextField(cost, { cost = it }, Modifier.weight(1f), label = { Text("سعر التكلفة") })
+                    OutlinedTextField(selling, { selling = it }, Modifier.weight(1f), label = { Text("سعر البيع") })
+                }
+                FilterChip(updateSelling, { updateSelling = !updateSelling }, label = { Text("تحديث سعر البيع من الفاتورة") })
+                Button(onClick = {
+                    val q = qty.toIntOrNull()
+                    val c = cost.toDoubleOrNull()
+                    val s = selling.toDoubleOrNull()
+                    if (name.isNotBlank() && q != null && q > 0 && c != null && c >= 0.0 && s != null && s >= 0.0) {
+                        lines.add(WindowsPurchaseLine(name.trim(), q, c, productId.ifBlank { null }, updateSelling, s))
+                        productId = ""; name = ""; qty = "1"; cost = ""; selling = ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("إضافة الصنف إلى الفاتورة") }
+                lines.forEachIndexed { index, line ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${line.itemName} — ${line.quantity} × ${businessMoney(line.unitCost)}", Modifier.weight(1f), fontSize = 12.sp)
+                        TextButton(onClick = { lines.removeAt(index) }) { Text("حذف") }
+                    }
+                }
+                OutlinedTextField(discount, { discount = it }, label = { Text("خصم الفاتورة") })
+                Row {
+                    FilterChip(method == "CASH", { method = "CASH" }, label = { Text("نقدي") })
+                    FilterChip(method == "CARD", { method = "CARD" }, label = { Text("شبكة") })
+                    FilterChip(method == "CREDIT", { method = "CREDIT" }, label = { Text("آجل") })
+                }
+                OutlinedButton(
+                    onClick = {
+                        val chooser = JFileChooser()
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) image = chooser.selectedFile.absolutePath
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (image.isBlank()) "إرفاق صورة الفاتورة من ملفات الكمبيوتر" else File(image).name) }
             }
-            OutlinedTextField(discount,{discount=it},label={Text("خصم الفاتورة")})
-            Row { FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")});FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")});FilterChip(method=="CREDIT",{method="CREDIT"},label={Text("آجل")}) }
-            OutlinedButton(onClick={
-                val chooser=JFileChooser()
-                if(chooser.showOpenDialog(null)==JFileChooser.APPROVE_OPTION)image=chooser.selectedFile.absolutePath
-            },modifier=Modifier.fillMaxWidth()){Text(if(image.isBlank())"إرفاق صورة الفاتورة من ملفات الكمبيوتر" else File(image).name)}
-        }
-    },confirmButton={Button(onClick={
-        val d=discount.toDoubleOrNull()
-        val date=runCatching{java.time.LocalDate.parse(dateText).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()}.getOrNull()
-        if(supplierId.isNotBlank()&&lines.isNotEmpty()&&d!=null&&d>=0&&date!=null)onSave(initialPurchase?.get("purchaseUuid")?.toString(),supplierId,invoiceRef,method,d,lines.toList(),date,image)
-    }){Text(if(initialPurchase==null)"حفظ فاتورة المشتريات" else "حفظ التعديلات")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+        },
+        confirmButton = {
+            Button(onClick = {
+                val d = discount.toDoubleOrNull()
+                val date = runCatching {
+                    java.time.LocalDate.parse(dateText).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrNull()
+                if (supplierId.isNotBlank() && lines.isNotEmpty() && d != null && d >= 0.0 && date != null) {
+                    onSave(initialPurchase?.get("purchaseUuid")?.toString(), supplierId, invoiceRef, method, d, lines.toList(), date, image)
+                }
+            }) { Text(if (initialPurchase == null) "حفظ فاتورة المشتريات" else "حفظ التعديلات") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+    )
 }
