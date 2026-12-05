@@ -702,10 +702,14 @@ internal class WindowsBusinessRepository(
         }
     }
 
-    fun createCustomerStatementPdf(customerId: String): java.io.File {
+    fun createCustomerStatementPdf(customerId: String, methodFilter: String = "ALL"): java.io.File {
         val customer = db.queryRows("SELECT * FROM CustomerEntity WHERE customerId=?") { it.setString(1,customerId) }.singleOrNull()
             ?: error("العميل غير موجود")
-        val rows = customerStatementRows(customerId).map {
+        val selectedRows = customerStatementRows(customerId).filter { row ->
+            val method=row.str("method")
+            when(methodFilter) { "CREDIT" -> method=="CREDIT"; "CARD" -> method=="CARD" || method=="MADA"; "CASH" -> method=="CASH"; else -> true }
+        }
+        val rows = selectedRows.map {
             listOf(it.str("reference"),it.str("description"),it.str("method"),
                 java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(it.long("date"))),
                 it.num("debit").toString(),it.num("credit").toString(),it.num("balanceAfter").toString())
@@ -716,13 +720,16 @@ internal class WindowsBusinessRepository(
         )
     }
 
-    fun createSupplierStatementPdf(supplierId: String): java.io.File {
+    fun createSupplierStatementPdf(supplierId: String, methodFilter: String = "ALL"): java.io.File {
         ensurePurchasesPermission()
         val supplier = db.queryRows("SELECT * FROM suppliers WHERE supplierId=?") { it.setString(1,supplierId) }.singleOrNull()
             ?: error("المورد غير موجود")
         val purchases = db.queryRows("SELECT purchaseNumber AS reference,createdAt AS date,paymentMethod AS method,total AS invoiceTotal,CASE WHEN paymentMethod='CREDIT' THEN total ELSE 0 END AS creditForSupplier,0.0 AS paidToSupplier FROM purchases WHERE supplierId=?") { it.setString(1,supplierId) }
         val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,description AS method,0.0 AS invoiceTotal,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=? AND paidToSupplier>0") { it.setString(1,supplierId) }
-        val events = (purchases + ledger).sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
+        val events = (purchases + ledger).filter { row ->
+            val method=row.str("method")
+            when(methodFilter) { "CREDIT" -> method=="CREDIT"; "CARD" -> method=="CARD" || method.contains("CARD"); "CASH" -> method=="CASH" || method.contains("CASH"); else -> true }
+        }.sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
         var balance=0.0
         val rows=events.map { row ->
             balance += row.num("creditForSupplier") - row.num("paidToSupplier")
