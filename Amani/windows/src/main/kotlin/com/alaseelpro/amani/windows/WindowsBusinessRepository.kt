@@ -36,6 +36,8 @@ internal class WindowsBusinessRepository(
     private val gson = Gson()
     private val isBranch = role == "branchPos"
 
+    fun settings(): Map<String, Any?> = db.queryRows("SELECT * FROM LocalSettingsEntity WHERE id=1").single()
+
     fun products(query: String = ""): List<Map<String, Any?>> =
         db.queryRows(
             """SELECT * FROM ProductEntity WHERE isActive=1 AND
