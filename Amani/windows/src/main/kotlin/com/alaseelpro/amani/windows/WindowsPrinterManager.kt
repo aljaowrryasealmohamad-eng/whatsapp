@@ -169,7 +169,7 @@ internal object WindowsPrinterManager {
         val canvasHeight = 1600 + data.items.size * 48
         val image = BufferedImage(width, canvasHeight, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
-        var y = 36f
+        var y = 48f
         var finalY = 1
         try {
             g.color = AwtColor.WHITE
@@ -181,6 +181,11 @@ internal object WindowsPrinterManager {
 
             val dashed = java.awt.BasicStroke(2f, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER, 10f, floatArrayOf(7f, 6f), 0f)
             val solid = java.awt.BasicStroke(2f)
+            val dashedRule = {
+                g.stroke = dashed
+                g.drawLine(pad, (y + 8f).toInt(), rightX, (y + 8f).toInt())
+                y += 26f
+            }
             val doubleRule = {
                 g.stroke = solid
                 g.drawLine(pad, y.toInt(), rightX, y.toInt())
@@ -214,14 +219,10 @@ internal object WindowsPrinterManager {
             drawWrapped(g, date, pad, y.toInt(), contentWidth, 19f, false, Align.CENTER)
             y += 22f
 
-            g.stroke = dashed
-            g.drawLine(pad, y.toInt(), rightX, y.toInt())
-            y += 20f
+            dashedRule()
             drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
-            y += 26f
-            g.stroke = dashed
-            g.drawLine(pad, y.toInt(), rightX, y.toInt())
-            y += 22f
+            y += 10f
+            dashedRule()
 
             drawWrapped(g, "العميل: ${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
@@ -233,9 +234,8 @@ internal object WindowsPrinterManager {
             drawWrapped(g, "طريقة الدفع: ${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
 
-            g.stroke = dashed
-            g.drawLine(pad, y.toInt(), rightX, y.toInt())
-            y += 18f
+            y += 10f
+            dashedRule()
 
             val nameW = (contentWidth * 0.42f).toInt()
             val qtyW = (contentWidth * 0.14f).toInt()
@@ -251,10 +251,8 @@ internal object WindowsPrinterManager {
                 val (left, cellWidth, align) = columns[i]
                 drawWrapped(g, label, left, y.toInt(), cellWidth, 16f, true, align)
             }
-            y += 22f
-            g.stroke = dashed
-            g.drawLine(pad, y.toInt(), rightX, y.toInt())
-            y += 22f
+            y += 10f
+            dashedRule()
 
             data.items.forEach { item ->
                 val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
@@ -264,9 +262,8 @@ internal object WindowsPrinterManager {
                 }
                 y += 26f
             }
-            g.stroke = dashed
-            g.drawLine(pad, y.toInt(), rightX, y.toInt())
-            y += 16f
+            y += 10f
+            dashedRule()
 
             doubleRule()
             y += drawAmount(g, "الخصم", data.discount, pad, rightX, y.toInt(), false)
