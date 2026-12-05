@@ -26,6 +26,7 @@ internal class WindowsDirectMainPointServer(
     private val running = AtomicBoolean(false)
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var acceptJob: Job? = null
+    val boundPort: Int get() = socket?.localPort ?: port
 
     fun start(): String {
         if (running.get()) return "الخادم يعمل بالفعل على المنفذ $port"
