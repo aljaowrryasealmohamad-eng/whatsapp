@@ -329,7 +329,7 @@ internal class WindowsBusinessRepository(
                 ?: error("فاتورة المشتريات غير موجودة")
             if (old != null) require(old.str("supplierId") == supplierId) { "لا يمكن تغيير المورد عند تعديل فاتورة مشتريات متزامنة" }
             val oldItems = if (old == null) emptyList() else c.query(
-                "SELECT * FROM purchase_items WHERE purchaseUuid=?",purchaseUuid
+                "SELECT * FROM purchase_items WHERE purchaseUuid=?",id
             )
             // Reverse previous inventory and payable before applying an edited invoice.
             if (old != null) {
