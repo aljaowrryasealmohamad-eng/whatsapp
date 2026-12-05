@@ -249,6 +249,7 @@ internal fun CustomersScreen(business: WindowsBusinessRepository, onStatus: (Str
     var selected by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var editor by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf(false) }
+    var ledgerFilter by remember { mutableStateOf("ALL") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("العملاء والأرصدة وكشوف الحساب", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = navy)
@@ -273,23 +274,35 @@ internal fun CustomersScreen(business: WindowsBusinessRepository, onStatus: (Str
                         TextButton(onClick = { selected = c }) { Text("كشف الحساب") }
                     }
                     if (selected?.get("customerId") == c["customerId"]) {
-                        val ledger = remember(revision, selected) { business.customerLedger(c["customerId"].toString()) }
+                        val ledger = remember(revision, selected) { business.customerStatementRows(c["customerId"].toString()) }
                         Text("كشف الحساب التفصيلي", fontWeight = FontWeight.Bold, color = navy)
-                        ledger.forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("ALL" to "الكل","CREDIT" to "الآجل فقط","CARD" to "الشبكة فقط","CASH" to "النقد فقط").forEach { (code,label) ->
+                                FilterChip(ledgerFilter==code,{ledgerFilter=code},label={Text(label,fontSize=10.sp)})
+                            }
+                        }
+                        ledger.filter { row ->
+                            val method=row["method"]?.toString().orEmpty()
+                            when(ledgerFilter) {
+                                "CREDIT" -> method=="CREDIT"
+                                "CARD" -> method=="CARD" || method=="MADA"
+                                "CASH" -> method=="CASH" || method=="BANK_TRANSFER"
+                                else -> true
+                            }
+                        }.forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
                                     Text(row["description"].toString(), fontSize = 12.sp)
-                                    Text(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(java.util.Date((row["createdAt"] as Number).toLong())), fontSize = 10.sp, color = muted)
+                                    Text(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(java.util.Date((row["date"] as Number).toLong())), fontSize = 10.sp, color = muted)
                                 }
                                 Text("مدين ${businessMoney((row["debit"] as Number).toDouble())} / دائن ${businessMoney((row["credit"] as Number).toDouble())}", fontSize = 11.sp)
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("الكل","الآجل فقط","الشبكة فقط","النقد فقط").forEach { label ->
-                                FilterChip(false, {}, label = { Text(label, fontSize = 10.sp) })
-                            }
-                        }
-                        TextButton(onClick = { onStatus("سيتم إنشاء كشف PDF A4 بعد ربط مولّد التقارير في المرحلة التالية") }) { Text("تصدير كشف الحساب A4 PDF") }
+                        TextButton(onClick = {
+                            runCatching { business.createCustomerStatementPdf(c["customerId"].toString()) }
+                                .onSuccess { onStatus("تم حفظ كشف الحساب A4: ${it.absolutePath}") }
+                                .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف الحساب") }
+                        }) { Text("تصدير كشف الحساب A4 PDF") }
                     }
                 }
             }
