@@ -343,6 +343,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     val products = remember(revision) { business.products() }
     val suppliers = remember(revision) { business.suppliers() }
     var showProductDialog by remember { mutableStateOf(false) }
+    var editingProduct by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var showSupplierDialog by remember { mutableStateOf(false) }
     var showPurchaseDialog by remember { mutableStateOf(false) }
     var editingPurchase by remember { mutableStateOf<Map<String,Any?>?>(null) }
@@ -355,7 +356,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
         if (tab == "المخزون والأصناف") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("الأصناف والمخزون", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = navy)
-                Button(onClick = { showProductDialog = true }) { Text("+ صنف") }
+                Button(onClick = { editingProduct = null; showProductDialog = true }) { Text("+ صنف") }
             }
             products.forEach { p ->
                 val selling = (p["price"] as Number).toDouble()
@@ -370,7 +371,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                             Text("ربح الوحدة: ${businessMoney(selling-cost)}", color = if (selling < cost) Color(0xFFB42318) else Color(0xFF167447))
                             if (selling < cost) Text("تنبيه خسارة: سعر البيع أقل من التكلفة", color = Color(0xFFB42318), fontWeight = FontWeight.Bold)
                         }
-                        TextButton(onClick = { showProductDialog = true }) { Text("تعديل بيانات الصنف") }
+                        TextButton(onClick = { editingProduct = p; showProductDialog = true }) { Text("✎ تعديل بيانات الصنف") }
                     }
                 }
             }
@@ -413,10 +414,11 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     }
     if (showProductDialog) ProductEditorDialog(
         canSeeCost = canSeeCost,
-        onDismiss = { showProductDialog = false },
-        onSave = { name, barcode, price, cost, stock, min ->
-            runCatching { business.saveProduct(null,name,barcode,price,cost,stock,min) }
-                .onSuccess { revision++; showProductDialog = false }
+        initialProduct = editingProduct,
+        onDismiss = { showProductDialog = false; editingProduct = null },
+        onSave = { productId, name, barcode, price, cost, stock, min ->
+            runCatching { business.saveProduct(productId,name,barcode,price,cost,stock,min) }
+                .onSuccess { revision++; showProductDialog = false; editingProduct = null }
                 .onFailure { onStatus(it.message ?: "تعذر حفظ الصنف") }
         }
     )
@@ -496,11 +498,19 @@ private fun ReceiptDialog(customerName: String,onDismiss:()->Unit,onSave:(Double
 }
 
 @Composable
-private fun ProductEditorDialog(canSeeCost:Boolean,onDismiss:()->Unit,onSave:(String,String?,Double,Double,Int,Int)->Unit) {
-    var name by remember { mutableStateOf("") }; var barcode by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf("") }; var cost by remember { mutableStateOf("0") }
-    var stock by remember { mutableStateOf("0") }; var min by remember { mutableStateOf("5") }
-    AlertDialog(onDismissRequest=onDismiss,title={Text("بيانات الصنف")},text={
+private fun ProductEditorDialog(
+    canSeeCost:Boolean,
+    initialProduct:Map<String,Any?>?=null,
+    onDismiss:()->Unit,
+    onSave:(String?,String,String?,Double,Double,Int,Int)->Unit
+) {
+    var name by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("name")?.toString().orEmpty()) }
+    var barcode by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("barcode")?.toString().orEmpty()) }
+    var price by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("price")?.toString().orEmpty()) }
+    var cost by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("costPrice")?.toString() ?: "0") }
+    var stock by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("stockQty")?.toString() ?: "0") }
+    var min by remember(initialProduct?.get("productId")) { mutableStateOf(initialProduct?.get("minStockAlert")?.toString() ?: "5") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text(if(initialProduct==null)"إضافة صنف" else "تعديل الصنف")},text={
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(name,{name=it},label={Text("اسم الصنف")})
             OutlinedTextField(barcode,{barcode=it},label={Text("الباركود")})
@@ -511,7 +521,7 @@ private fun ProductEditorDialog(canSeeCost:Boolean,onDismiss:()->Unit,onSave:(St
         }
     },confirmButton={Button(onClick={
         val p=price.toDoubleOrNull();val c=cost.toDoubleOrNull()?:0.0;val q=stock.toIntOrNull();val m=min.toIntOrNull()
-        if(name.isNotBlank()&&p!=null&&q!=null&&m!=null)onSave(name,barcode.ifBlank{null},p,c,q,m)
+        if(name.isNotBlank()&&p!=null&&p.isFinite()&&q!=null&&m!=null)onSave(initialProduct?.get("productId")?.toString(),name,barcode.ifBlank{null},p,c,q,m)
     }){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
