@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -323,6 +324,14 @@ private fun SettingsScreen(
     onStatus: (String) -> Unit
 ) {
     val settingsScope = rememberCoroutineScope()
+    val branches = remember { mutableStateListOf<Map<String, Any?>>() }
+    fun refreshBranches() {
+        branches.clear()
+        if (!RoleConfig.IS_BRANCH_APP) branches.addAll(repository.branches())
+    }
+    LaunchedEffect(channelIdForEffect(repository)) {
+        refreshBranches()
+    }
     var endpoint by remember {
         mutableStateOf(repository.transportEndpoint().ifBlank { defaultLanEndpoint() })
     }
@@ -396,6 +405,8 @@ private fun SettingsScreen(
                         runCatching {
                             repository.setMainEndpoint(endpoint)
                             pairingCode = repository.createPairingCode(branchCode.trim(), branchName.trim(), allowPurchases)
+                            refreshBranches()
+                            branchCode = repository.nextBranchCode()
                             localMessage = "تم إنشاء رمز الإقران وتسجيل الفرع"
                         }.onFailure { localMessage = "تعذر إنشاء رمز الإقران: ${it.message}" }
                     }, enabled = channelId.isNotBlank() && branchName.isNotBlank() && !busy) {
@@ -415,6 +426,38 @@ private fun SettingsScreen(
                             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(pairingCode), null)
                             localMessage = "تم نسخ كود الإقران"
                         }) { Text("نسخ كود الإقران") }
+                    }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("إدارة صلاحيات الفروع", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    if (branches.isEmpty()) {
+                        Text("لا توجد فروع مسجلة حتى الآن.", color = Color(0xFF68758A))
+                    } else {
+                        branches.forEach { branch ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${branch["pointCode"]} — ${branch["branchName"]}", fontWeight = FontWeight.SemiBold)
+                                    Text("صلاحية المشتريات والموردين", color = Color(0xFF68758A), fontSize = 12.sp)
+                                }
+                                Checkbox(
+                                    checked = branch["allowPurchases"].asIntValue() == 1,
+                                    onCheckedChange = { allowed ->
+                                        runCatching {
+                                            repository.setBranchPurchasesPermission(branch["pointCode"].toString(), allowed)
+                                            refreshBranches()
+                                            localMessage = "تم تحديث صلاحية الفرع ${branch["pointCode"]}"
+                                        }.onFailure { localMessage = "تعذر تحديث الصلاحية: ${it.message}" }
+                                    }
+                                )
+                            }
+                            Divider(color = Color(0xFFE5E9F0))
+                        }
                     }
                 }
             }
