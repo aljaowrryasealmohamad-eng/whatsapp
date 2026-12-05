@@ -189,7 +189,9 @@ class WindowsVisualIntegrationTest {
                 rows = salesRows,
                 identity = identity,
                 dateFrom = 0L,
-                dateToInclusive = System.currentTimeMillis()
+                dateToInclusive = System.currentTimeMillis(),
+                summary = mainBusiness.accountingTotals(0L, System.currentTimeMillis() + 1L),
+                branchLabel = "كل الفروع"
             )
             val finalPdf = File(output, "windows_sales_report.pdf")
             generatedPdf.copyTo(finalPdf, overwrite = true)
