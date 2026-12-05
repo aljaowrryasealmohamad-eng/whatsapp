@@ -40,6 +40,49 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
         return channelId to token
     }
 
+    fun setMainEndpoint(endpoint: String) {
+        require(endpoint.startsWith("http://") || endpoint.startsWith("https://"))
+        database.transaction { connection ->
+            connection.prepareStatement("UPDATE LocalSettingsEntity SET transportEndpoint=? WHERE id=1").use {
+                it.setString(1, endpoint); it.executeUpdate()
+            }
+        }
+    }
+
+    fun applyPairingConfig(config: PairingConfig) {
+        require(config.assignedPointCode.startsWith("P") && config.assignedPointCode != "P01")
+        require(config.masterKeyBase64.isNotBlank() && config.transportToken.isNotBlank())
+        database.transaction { connection ->
+            connection.prepareStatement(
+                """UPDATE LocalSettingsEntity SET pointCode=?, isMainPoint=0, channelId=?, channelMasterKey=?,
+                   transportEndpoint=?, transportToken=?, directServerEnabled=0, canAccessPurchases=0,
+                   lastSyncAt=0, lastSyncError='' WHERE id=1"""
+            ).use { ps ->
+                ps.setString(1, config.assignedPointCode)
+                ps.setString(2, config.channelId)
+                ps.setString(3, config.masterKeyBase64)
+                ps.setString(4, config.transportEndpoint)
+                ps.setString(5, config.transportToken)
+                check(ps.executeUpdate() == 1)
+            }
+        }
+    }
+
+    fun createPairingCode(pointCode: String, pointName: String, allowPurchases: Boolean): String {
+        val s = settings()
+        require(s.string("channelId").isNotBlank() && s.string("channelMasterKey").isNotBlank() &&
+            s.string("transportToken").isNotBlank()) { "أنشئ القناة الرئيسية أولاً" }
+        val endpoint = s.string("transportEndpoint")
+        require(endpoint.isNotBlank() && !endpoint.contains("127.0.0.1") && !endpoint.contains("localhost")) {
+            "ضع عنوان IP للشبكة المحلية في إعداد الاتصال قبل إنشاء QR"
+        }
+        registerBranch(pointCode, pointName, allowPurchases)
+        return PairingCode.create(
+            s.string("channelId"), pointCode, pointName, s.string("channelMasterKey"),
+            endpoint, s.string("transportToken")
+        )
+    }
+
     fun currentChannelKey(): String = settings().string("channelMasterKey")
     fun currentChannelId(): String = settings().string("channelId")
     fun currentTransportToken(): String = settings().string("transportToken")
