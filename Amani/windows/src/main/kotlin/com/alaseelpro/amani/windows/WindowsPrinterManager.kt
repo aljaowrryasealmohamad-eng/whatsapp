@@ -166,9 +166,10 @@ internal object WindowsPrinterManager {
         val pad = if (data.paperWidthMm == 58) 24 else 36
         val rightX = width - pad
         val contentWidth = width - pad * 2
-        val image = BufferedImage(width, 6000, BufferedImage.TYPE_BYTE_BINARY)
+        val canvasHeight = 1400 + data.items.size * 36
+        val image = BufferedImage(width, canvasHeight, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
-        var y = 28
+        var y = 32
         var finalY = 1
         try {
             g.color = AwtColor.WHITE
@@ -242,7 +243,7 @@ internal object WindowsPrinterManager {
             y += 30
             g.stroke = dashed
             g.drawLine(pad, y, rightX, y)
-            y += 18
+            y += 22
             data.items.forEach { item ->
                 val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
                 var rowHeight = 0
@@ -269,16 +270,16 @@ internal object WindowsPrinterManager {
 
             if (data.qrPayload.isNotBlank()) {
                 val qrSize = 190
-                val qrY = y + 12
+                val qrTop = y + 14
                 val qr = QRCodeWriter().encode(
                     data.qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize,
                     mapOf(EncodeHintType.MARGIN to 1)
                 )
                 val left = (width - qrSize) / 2
                 for (row in 0 until qr.height) for (col in 0 until qr.width) {
-                    if (qr[col, row]) g.fillRect(left + col, qrY + row, 1, 1)
+                    if (qr[col, row]) g.fillRect(left + col, qrTop + row, 1, 1)
                 }
-                y = qrY + qrSize + 28
+                y = qrTop + qrSize + 34
             }
             y += drawWrapped(g, "شكراً لزيارتكم", pad, y, contentWidth, 23f, true, Align.CENTER) + 5
             if (data.footerText.isNotBlank()) {
@@ -288,7 +289,7 @@ internal object WindowsPrinterManager {
         } finally {
             g.dispose()
         }
-        val finalHeight = finalY.coerceIn(1, image.height)
+        val finalHeight = finalY.coerceAtMost(canvasHeight).coerceAtLeast(1)
         val result = image.getSubimage(0, 0, width, finalHeight)
         val copy = BufferedImage(width, finalHeight, BufferedImage.TYPE_BYTE_BINARY)
         copy.createGraphics().useGraphics { it.drawImage(result, 0, 0, null) }
