@@ -93,6 +93,8 @@ jobs:
           if (Test-Path $output) { Remove-Item $output -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $output | Out-Null
           .\\Amani\\gradlew.bat -p Amani\\windows --no-daemon -PappRole=branchPos "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test --tests "com.alaseelpro.amani.windows.WindowsVisualIntegrationTest"
+          # Render actual Compose screens with MainHub because accounting is MainHub-only.
+          .\\Amani\\gradlew.bat -p Amani\\windows --no-daemon -PappRole=mainHub "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test --tests "com.alaseelpro.amani.windows.WindowsVisualIntegrationTest"
           $receipt = Join-Path $output "windows_receipt_preview.png"
           $report = Join-Path $output "windows_sales_report.pdf"
           if (-not (Test-Path $receipt) -or (Get-Item $receipt).Length -lt 1000) {
@@ -100,6 +102,13 @@ jobs:
           }
           if (-not (Test-Path $report) -or (Get-Item $report).Length -lt 1000) {
             throw "Royal sales report PDF was not generated."
+          }
+          $uiShots = @("ui_pos_screen.png","ui_customers_screen.png","ui_inventory_purchases_screen.png","ui_accounting_screen.png")
+          foreach ($shot in $uiShots) {
+            $shotPath = Join-Path $output $shot
+            if (-not (Test-Path $shotPath) -or (Get-Item $shotPath).Length -lt 1000) {
+              throw "Compose UI screenshot missing or empty: $shot"
+            }
           }
           Write-Host "Visual evidence generated:"
           Get-ChildItem $output | Format-Table Name,Length
