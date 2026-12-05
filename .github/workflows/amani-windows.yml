@@ -70,10 +70,15 @@ jobs:
           )
           Write-Host "Extracted $($ddlStatements.Count) Room v16 DDL statements for Windows."
 
-      - name: Run Windows channel compatibility tests
+      - name: Run MainHub Windows compatibility tests
         shell: pwsh
         run: |
           .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=mainHub "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test
+
+      - name: Run BranchPos Windows compatibility tests
+        shell: pwsh
+        run: |
+          .\Amani\gradlew.bat -p Amani\windows --no-daemon -PappRole=branchPos "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test
 
       - name: Build MainHub Windows EXE
         shell: pwsh
