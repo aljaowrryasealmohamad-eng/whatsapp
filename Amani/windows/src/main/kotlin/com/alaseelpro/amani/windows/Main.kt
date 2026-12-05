@@ -136,6 +136,7 @@ private fun DesktopApp(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme()) {
             val scope = rememberCoroutineScope()
+            val business = remember(database) { WindowsBusinessRepository(database) }
             var selected by remember { mutableStateOf(DesktopSection.HOME) }
             var status by remember { mutableStateOf("جاهز") }
             var serverRunning by remember { mutableStateOf(false) }
@@ -195,9 +196,11 @@ private fun DesktopApp(
                     Divider(color = Color(0xFF34445D))
                     Spacer(Modifier.height(8.dp))
                     DesktopSection.entries.forEach { item ->
-                        val visible = item != DesktopSection.PURCHASES ||
-                            !RoleConfig.IS_BRANCH_APP ||
-                            repository.settings()["canAccessPurchases"].asIntValue() == 1
+                        val visible = when (item) {
+                            DesktopSection.PURCHASES -> false // unified inside InventoryAndPurchasesScreen
+                            DesktopSection.REPORTS -> !RoleConfig.IS_BRANCH_APP
+                            else -> true
+                        }
                         if (visible) {
                             val active = selected == item
                             Surface(
@@ -249,6 +252,9 @@ private fun DesktopApp(
                             },
                             isPaired = isPaired
                         )
+                        DesktopSection.POS -> ManualPosScreen(business) { status = it }
+                        DesktopSection.CUSTOMERS -> CustomersScreen(business) { status = it }
+                        DesktopSection.INVENTORY -> InventoryAndPurchasesScreen(business) { status = it }
                         DesktopSection.SETTINGS -> SettingsScreen(
                             repository = repository,
                             database = database,
