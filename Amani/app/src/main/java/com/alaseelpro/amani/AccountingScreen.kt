@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.QrCodeScanner\nimport androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -395,7 +395,7 @@ fun AccountingScreen() {
                                 .onFailure { message(it.message ?: "تعذر إنشاء التقرير") }
                             setBusy(false)
                         }
-                    }) { Text("معاينة التقرير") }
+                    }) { Icon(Icons.Default.Visibility, contentDescription = null); Spacer(Modifier.width(5.dp)); Text("معاينة التقرير") }
                     TextButton(enabled = !busy, onClick = {
                         scope.launch {
                             setBusy(true)
@@ -499,7 +499,7 @@ fun AccountingScreen() {
                             Text(row.type + " • " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(row.date)) + " • " + row.method, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(String.format(Locale.US, "%,.2f", row.amount), fontWeight = FontWeight.Bold)
-                        OutlinedButton(onClick = { onPreview(row) }) { Text("معاينة") }
+                        OutlinedButton(onClick = { onPreview(row) }) { Icon(Icons.Default.Visibility, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("معاينة") }
                     }
                 }
             }
