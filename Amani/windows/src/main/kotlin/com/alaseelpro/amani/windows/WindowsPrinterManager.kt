@@ -184,7 +184,6 @@ internal object WindowsPrinterManager {
             val dashedRule = {
                 g.stroke = dashed
                 g.drawLine(pad, y.toInt(), rightX, y.toInt())
-                y += 22f
             }
             val doubleRule = {
                 g.stroke = solid
@@ -221,9 +220,11 @@ internal object WindowsPrinterManager {
 
             y += 10f
             dashedRule()
-            drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
+            y += 10f
+            y += drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
             y += 10f
             dashedRule()
+            y += 10f
 
             drawWrapped(g, "العميل: ${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
@@ -237,6 +238,7 @@ internal object WindowsPrinterManager {
 
             y += 10f
             dashedRule()
+            y += 10f
 
             val nameW = (contentWidth * 0.42f).toInt()
             val qtyW = (contentWidth * 0.14f).toInt()
@@ -248,23 +250,34 @@ internal object WindowsPrinterManager {
                 Triple(rightX - nameW - qtyW - priceW, priceW, Align.CENTER),
                 Triple(pad, totalW, Align.LEFT)
             )
-            listOf("الصنف", "الكمية", "السعر", "المجموع").forEachIndexed { i, label ->
-                val (left, cellWidth, align) = columns[i]
-                drawWrapped(g, label, left, y.toInt(), cellWidth, 16f, true, align)
+            fun drawTableRow(values: List<String>) {
+                val layouts = values.map { textLayout(it.ifBlank { " " }, Font("Tahoma", Font.BOLD, 16), g) }
+                val maxAscent = layouts.maxOfOrNull { it.ascent } ?: 0f
+                val maxDescent = layouts.maxOfOrNull { it.descent + it.leading } ?: 0f
+                val baseline = y + maxAscent
+                layouts.forEachIndexed { i, layout ->
+                    val (left, cellWidth, align) = columns[i]
+                    val drawX = when (align) {
+                        Align.LEFT -> left.toFloat()
+                        Align.CENTER -> left + (cellWidth - layout.advance) / 2f
+                        Align.RIGHT -> left + cellWidth - layout.advance
+                    }.coerceAtLeast(left.toFloat())
+                    layout.draw(g, drawX, baseline)
+                }
+                y += maxAscent + maxDescent + 10f
             }
-            y += 10f
+
             dashedRule()
+            y += 10f
+            drawTableRow(listOf("الصنف", "الكمية", "السعر", "المجموع"))
+            dashedRule()
+            y += 10f
 
             data.items.forEach { item ->
-                val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
-                values.forEachIndexed { i, value ->
-                    val (left, cellWidth, align) = columns[i]
-                    drawWrapped(g, value, left, y.toInt(), cellWidth, 16f, true, align)
-                }
-                y += 26f
+                drawTableRow(listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal)))
             }
-            y += 10f
             dashedRule()
+            y += 12f
 
             doubleRule()
             y += drawAmount(g, "الخصم", data.discount, pad, rightX, y.toInt(), false)
@@ -293,12 +306,14 @@ internal object WindowsPrinterManager {
             }
 
             val thanksLayout = textLayout("شكراً لزيارتكم", Font("Tahoma", Font.BOLD, 23), g)
-            thanksLayout.draw(g, ((width - thanksLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), y)
-            y += 28f
+            val thanksBaseline = y + thanksLayout.ascent
+            thanksLayout.draw(g, ((width - thanksLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), thanksBaseline)
+            y = thanksBaseline + thanksLayout.descent + thanksLayout.leading + 8f
             if (data.footerText.isNotBlank()) {
                 val footerLayout = textLayout(data.footerText, Font("Tahoma", Font.PLAIN, 19), g)
-                footerLayout.draw(g, ((width - footerLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), y)
-                y += 24f
+                val footerBaseline = y + footerLayout.ascent
+                footerLayout.draw(g, ((width - footerLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), footerBaseline)
+                y = footerBaseline + footerLayout.descent + footerLayout.leading + 8f
             }
             finalY = (y + 28f).toInt()
         } finally {
@@ -326,21 +341,21 @@ internal object WindowsPrinterManager {
         val iterator = attributed.iterator
         val breaker = LineBreakMeasurer(iterator, g.fontRenderContext)
         val limit = maxWidth.toFloat().coerceAtLeast(1f)
-        var y = top.toFloat()
+        var currentY = top.toFloat()
         var lines = 0
         while (breaker.position < iterator.endIndex) {
             val layout = breaker.nextLayout(limit) ?: break
-            val x = when (align) {
+            val drawX = when (align) {
                 Align.LEFT -> left.toFloat()
                 Align.CENTER -> left + (maxWidth - layout.advance) / 2f
                 Align.RIGHT -> left + maxWidth - layout.advance
             }.coerceAtLeast(left.toFloat())
-            y += -layout.ascent
-            layout.draw(g, x, y)
-            y += layout.descent + layout.leading + 2f
+            val baseline = currentY + layout.ascent
+            layout.draw(g, drawX, baseline)
+            currentY = baseline + layout.descent + layout.leading + 2f
             lines++
         }
-        return if (lines == 0) 0 else ceil(y - top).toInt()
+        return if (lines == 0) 0 else ceil(currentY - top).toInt()
     }
 
     private fun drawAmount(
@@ -393,8 +408,9 @@ internal object WindowsPrinterManager {
             lines.forEachIndexed { index, line ->
                 val font = Font(if (index == 0) "Tahoma" else "Arial", if (index == 0) Font.BOLD else Font.PLAIN, if (index == 0) 25 else 21)
                 val layout = textLayout(line, font, g)
-                layout.draw(g, ((width - layout.advance) / 2f).coerceAtLeast(2f), y.toFloat())
-                y += lineHeight
+                val baseline = y + layout.ascent
+                layout.draw(g, ((width - layout.advance) / 2f).coerceAtLeast(2f), baseline)
+                y = (baseline + layout.descent + layout.leading + (lineHeight - layout.ascent - layout.descent - layout.leading).coerceAtLeast(0f)).toInt()
             }
             if (qr != null) {
                 val left = (width - 180) / 2
