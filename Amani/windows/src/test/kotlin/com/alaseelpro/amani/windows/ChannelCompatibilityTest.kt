@@ -55,6 +55,23 @@ class ChannelCompatibilityTest {
         val repository = WindowsPosRepository(database)
         val server = WindowsDirectMainPointServer(repository, scope, 0)
         try {
+            val roomTables = database.queryRows("SELECT name FROM sqlite_master WHERE type='table'")
+                .map { it["name"].toString() }.toSet()
+            assertTrue(
+                setOf(
+                    "ProductEntity", "CustomerEntity", "CustomerLedgerEntity", "InvoiceEntity",
+                    "InvoiceItemEntity", "LocalSettingsEntity", "SyncOutboxEntity", "branches",
+                    "suppliers", "purchases", "purchase_items", "supplier_ledger", "expenses",
+                    "issued_reports", "room_master_table"
+                ).all { it in roomTables }
+            )
+            val productColumns = database.queryRows("PRAGMA table_info('ProductEntity')")
+                .map { it["name"].toString() }.toSet()
+            assertTrue("costPrice" in productColumns && "price" in productColumns)
+            val roomHash = database.queryRows("SELECT identity_hash FROM room_master_table WHERE id=42")
+                .single()["identity_hash"].toString()
+            assertEquals(RoleConfig.ROOM_SCHEMA_IDENTITY_HASH, roomHash)
+
             repository.configureMainChannel("http://127.0.0.1:8765/")
             database.transaction { connection ->
                 connection.prepareStatement(
