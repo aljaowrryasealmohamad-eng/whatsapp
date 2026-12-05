@@ -17,7 +17,7 @@
 .\Amani\gradlew.bat -p Amani :app:compileMainHubDebugKotlin
 ```
 
-Workflow `.github/workflows/amani-windows.yml` يستخرج بصمة `PosDatabase_Impl` ثم يبني النسختين ويختبر AES-GCM/POSLINK.
+Workflow `.github/workflows/amani-windows.yml` يستخرج بصمة `PosDatabase_Impl` وعبارات `CREATE TABLE`/`CREATE INDEX` من Room نفسه إلى مورد البناء، ثم يبني النسختين ويختبر AES-GCM وPOSLINK وPING وMASTER_SNAPSHOT وتصدير/استعادة SQLite.
 
 للبناء اليدوي بعد توفير `roomSchemaIdentityHash`:
 
