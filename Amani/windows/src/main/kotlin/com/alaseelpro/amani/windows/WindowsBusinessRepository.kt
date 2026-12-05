@@ -532,12 +532,15 @@ internal class WindowsBusinessRepository(
         val invoice = db.queryRows("SELECT * FROM InvoiceEntity WHERE invoiceUuid=?") { it.setString(1,invoiceUuid) }.singleOrNull()
             ?: error("الفاتورة غير موجودة")
         val items = db.queryRows("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid=? ORDER BY rowid") { it.setString(1,invoiceUuid) }
-        val rows = items.map { listOf(it.str("itemName"),it.num("quantity").toString(),it.num("unitPrice").toString(),it.num("lineTotal").toString()) } +
-            listOf(listOf("المجموع","", "",invoice.num("subtotal").toString()),
-                listOf("الخصم","", "",invoice.num("discount").toString()),
-                listOf("الضريبة","", "",invoice.num("taxAmount").toString()),
-                listOf("الإجمالي","", "",invoice.num("total").toString()))
         val s=settings()
+        val taxEnabled=s.int("isTaxEnabled")==1
+        val summaryRows=mutableListOf(
+            listOf("المجموع","", "",invoice.num("subtotal").toString()),
+            listOf("الخصم","", "",invoice.num("discount").toString())
+        )
+        if(taxEnabled) summaryRows.add(listOf("الضريبة","", "",invoice.num("taxAmount").toString()))
+        summaryRows.add(listOf("الإجمالي","", "",invoice.num("total").toString()))
+        val rows = items.map { listOf(it.str("itemName"),it.num("quantity").toString(),it.num("unitPrice").toString(),it.num("lineTotal").toString()) } + summaryRows
         val extras=taxExtras()
         val qrPayload=if(s.int("showQr")==0) "" else if(s.int("isTaxEnabled")==1) {
             require(extras.sellerVatNumber.matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل إصدار فاتورة ZATCA" }
