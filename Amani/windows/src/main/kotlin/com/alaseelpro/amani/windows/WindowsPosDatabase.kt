@@ -61,7 +61,11 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
             statement.execute("VACUUM INTO '${temporary.toString().replace("'", "''")}'")
         }
         validateDatabase(temporary, requireIdentity = true)
-        Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        runCatching {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }.getOrElse {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     fun importFrom(source: Path) = lock.withLock {
@@ -69,6 +73,8 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
         validateDatabase(source, requireIdentity = true)
         connection.createStatement().use { it.execute("PRAGMA wal_checkpoint(FULL)") }
         connection.close()
+        Files.deleteIfExists(file.resolveSibling(file.fileName.toString() + "-wal"))
+        Files.deleteIfExists(file.resolveSibling(file.fileName.toString() + "-shm"))
         val backup = file.resolveSibling(file.fileName.toString() + ".before-restore")
         if (Files.exists(file)) Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING)
         try {
@@ -76,6 +82,7 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
             connection = DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}")
             connection.createStatement().use { it.execute("PRAGMA foreign_keys=ON") }
             validateConnection(connection, requireIdentity = true)
+            validateRole(connection)
         } catch (error: Throwable) {
             runCatching { if (!connection.isClosed) connection.close() }
             if (Files.exists(backup)) {
