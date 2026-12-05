@@ -47,6 +47,7 @@ class ChannelCompatibilityTest {
     }
     @Test
     fun directServerPingSnapshotPermissionsAndRoomDatabaseTransfer() {
+        if (RoleConfig.IS_BRANCH_APP) return
         val temp = java.nio.file.Files.createTempDirectory("amani-windows-channel-test")
         val database = WindowsPosDatabase.openAt(temp.resolve("main.db"))
         val scope = kotlinx.coroutines.CoroutineScope(
@@ -135,6 +136,22 @@ class ChannelCompatibilityTest {
         } finally {
             server.stop()
             scope.cancel()
+            database.close()
+            temp.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun branchRoleStartsAsUnpairedBranchDatabase() {
+        if (!RoleConfig.IS_BRANCH_APP) return
+        val temp = java.nio.file.Files.createTempDirectory("amani-windows-branch-test")
+        val database = WindowsPosDatabase.openAt(temp.resolve("branch.db"))
+        try {
+            val repository = WindowsPosRepository(database)
+            assertEquals("P00", repository.pointCode())
+            assertEquals(0, (repository.settings()["isMainPoint"] as Number).toInt())
+            assertEquals(0, database.queryRows("SELECT productId FROM ProductEntity").size)
+        } finally {
             database.close()
             temp.toFile().deleteRecursively()
         }
