@@ -566,6 +566,7 @@ internal class WindowsBusinessRepository(
     ) {
         require(!isBranch) { "تعديل هوية المنشأة والضريبة من الرئيسي فقط" }
         require(taxRatePercent.isFinite() && taxRatePercent in 0.0..100.0) { "نسبة الضريبة يجب أن تكون بين 0 و100" }
+        if (isTaxEnabled) require(sellerVatNumber.matches(Regex("\\d{15}"))) { "الرقم الضريبي السعودي يجب أن يتكون من 15 رقماً" }
         db.transaction { c ->
             c.prepareStatement(
                 """UPDATE LocalSettingsEntity SET storeName=?,departmentName=?,storeAddress=?,storePhone=?,
