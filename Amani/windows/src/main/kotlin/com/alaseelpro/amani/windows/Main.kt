@@ -262,6 +262,7 @@ private fun DesktopApp(
                         DesktopSection.POS -> ManualPosScreen(business) { status = it }
                         DesktopSection.CUSTOMERS -> CustomersScreen(business) { status = it }
                         DesktopSection.INVENTORY -> InventoryAndPurchasesScreen(business) { status = it }
+                        DesktopSection.REPORTS -> AccountingScreen(business) { status = it }
                         DesktopSection.SETTINGS -> SettingsScreen(
                             repository = repository,
                             database = database,
