@@ -443,6 +443,27 @@ private fun SettingsScreen(
                     if (isPaired) {
                         Text("النقطة: ${repository.pointCode()} — القناة: ${repository.currentChannelId()}", color = Color(0xFF167447))
                         Text("المزامنة التلقائية كل 30 ثانية.", color = Color(0xFF68758A))
+                        Button(onClick = {
+                            busy = true
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        HttpRelayTransport(
+                                            repository.transportEndpoint(),
+                                            repository.currentTransportToken(),
+                                            repository.currentChannelId()
+                                        ).testConnection()
+                                    }
+                                }
+                                busy = false
+                                localMessage = result.fold(
+                                    { "PING ناجح — النقطة الرئيسية $it" },
+                                    { "فشل PING: ${it.message}" }
+                                )
+                            }
+                        }, enabled = !busy) {
+                            Text(if (busy) "جارٍ اختبار PING..." else "اختبار PING مع الرئيسي")
+                        }
                     }
                 }
             }
