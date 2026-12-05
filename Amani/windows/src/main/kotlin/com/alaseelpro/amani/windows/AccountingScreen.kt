@@ -1,0 +1,279 @@
+package com.alaseelpro.amani.windows
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.File
+import java.text.DecimalFormat
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
+
+@Composable
+internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (String) -> Unit) {
+    if (RoleConfig.IS_BRANCH_APP) {
+        Text("قسم المحاسبة والتقارير متاح في النسخة الرئيسية فقط.")
+        return
+    }
+    var tab by remember { mutableStateOf("المتابعة والمخططات") }
+    var revision by remember { mutableIntStateOf(0) }
+    var fromText by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
+    var toText by remember { mutableStateOf(LocalDate.now().toString()) }
+    var showExpense by remember { mutableStateOf(false) }
+    var archiveType by remember { mutableStateOf("ALL") }
+    var archiveMethod by remember { mutableStateOf("ALL") }
+    var archiveSearch by remember { mutableStateOf("") }
+    val from = runCatching { LocalDate.parse(fromText).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(0L)
+    val to = runCatching { LocalDate.parse(toText).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(Long.MAX_VALUE)
+    val dashboard = remember(revision, from, to) { business.accountingDashboard(from, to) }
+    val archive = remember(revision, from, to) { business.accountingArchive(from, to) }
+    val navy = Color(0xFF162B49)
+    val gold = Color(0xFFC5A059)
+    val tabs = listOf("المتابعة والمخططات","الميزانية العمومية","التقارير التفصيلية","التنبؤ والركود","السجلات والعمليات")
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            tabs.forEach { label -> FilterChip(tab == label, { tab = label }, label = { Text(label, fontSize = 11.sp) }) }
+        }
+        when (tab) {
+            "المتابعة والمخططات" -> {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccountingKpi("المبيعات",dashboard["sales"] ?: 0.0,Modifier.weight(1f))
+                    AccountingKpi("التكلفة",dashboard["cost"] ?: 0.0,Modifier.weight(1f))
+                    AccountingKpi("المصروفات",dashboard["expenses"] ?: 0.0,Modifier.weight(1f))
+                    AccountingKpi("صافي الربح",dashboard["netProfit"] ?: 0.0,Modifier.weight(1f))
+                }
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("المبيعات والتكلفة والمصروفات وصافي الربح",fontWeight=FontWeight.Bold,color=navy)
+                        val values=listOf(dashboard["sales"]?:0.0,dashboard["cost"]?:0.0,dashboard["expenses"]?:0.0,dashboard["netProfit"]?:0.0)
+                        Canvas(Modifier.fillMaxWidth().height(230.dp)) {
+                            val max=values.maxOfOrNull { kotlin.math.abs(it) }?.coerceAtLeast(1.0) ?: 1.0
+                            val base=size.height-30.dp.toPx()
+                            val chartH=size.height-50.dp.toPx()
+                            val barW=size.width/7f
+                            values.forEachIndexed { i,v ->
+                                val h=(kotlin.math.abs(v)/max*chartH).toFloat()
+                                val x=size.width*(i*2+1)/8f-barW/2
+                                drawRoundRect(if(v<0) Color(0xFFB42318) else listOf(navy,gold,Color(0xFF6B829D),Color(0xFF168577))[i],
+                                    Offset(x,base-h),Size(barW,h),cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                            listOf("المبيعات","التكلفة","المصروفات","الصافي").forEach { Text(it,fontSize=11.sp,color=Color(0xFF536278)) }
+                        }
+                    }
+                }
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("توزيع الأرصدة والسيولة",fontWeight=FontWeight.Bold,color=navy)
+                        val labels=listOf("الصندوق","البنك","العملاء","المخزون","الموردون")
+                        val values=listOf(dashboard["cash"]?:0.0,dashboard["bank"]?:0.0,dashboard["receivables"]?:0.0,dashboard["inventoryCost"]?:0.0,dashboard["payables"]?:0.0).map{it.coerceAtLeast(0.0)}
+                        val colors=listOf(Color(0xFF168577),Color(0xFF4A78B8),gold,Color(0xFF9B6BB0),Color(0xFFE05252))
+                        val sum=values.sum().coerceAtLeast(1.0)
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(150.dp),contentAlignment=Alignment.Center) {
+                                Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+                                    var start=-90f
+                                    values.forEachIndexed { i,v ->
+                                        val sweep=(v/sum*360).toFloat()
+                                        drawArc(colors[i],start,sweep,false,style=Stroke(22.dp.toPx(),cap=StrokeCap.Butt))
+                                        start+=sweep
+                                    }
+                                }
+                                Text(DecimalFormat("#,##0").format(values.sum()),fontWeight=FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                labels.forEachIndexed { i,l -> Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text("●",color=colors[i]);Text(l,Modifier.weight(1f),fontSize=12.sp);Text(money(values[i]),fontSize=11.sp)
+                                } }
+                            }
+                        }
+                        Text("الصندوق: ${money(dashboard["cash"]?:0.0)} • الذمم المدينة: ${money(dashboard["receivables"]?:0.0)}")
+                        Text("ضريبة المخرجات: ${money(dashboard["vatCollected"]?:0.0)}")
+                        Button(onClick={showExpense=true}){Text("+ تسجيل مصروف تشغيلي")}
+                    }
+                }
+            }
+            "الميزانية العمومية" -> {
+                val assets=(dashboard["cash"]?:0.0)+(dashboard["bank"]?:0.0)+(dashboard["receivables"]?:0.0)+(dashboard["inventoryCost"]?:0.0)
+                val liabilities=(dashboard["payables"]?:0.0)+(dashboard["vatCollected"]?:0.0)
+                val equity=assets-liabilities
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                        Text("معادلة التوازن المحاسبي",fontWeight=FontWeight.Bold,color=navy)
+                        Text("الأصول = الالتزامات + حقوق الملكية",fontSize=17.sp,fontWeight=FontWeight.Bold)
+                        Text("${money(assets)} = ${money(liabilities)} + ${money(equity)}")
+                        Text("فرق التوازن: ${money(assets-liabilities-equity)}",color=Color(0xFF168577),fontWeight=FontWeight.Bold)
+                        Canvas(Modifier.fillMaxWidth().height(190.dp)) {
+                            val max=maxOf(assets,liabilities+equity,1.0)
+                            val h=size.height-20.dp.toPx()
+                            val w=size.width*0.2f
+                            val x1=size.width*0.25f;val x2=size.width*0.65f
+                            drawRect(Color(0xFF168577),Offset(x1,h-(assets/max*h).toFloat()),Size(w,(assets/max*h).toFloat()))
+                            val lh=(liabilities/max*h).toFloat();val eh=(equity.coerceAtLeast(0.0)/max*h).toFloat()
+                            drawRect(gold,Offset(x2,h-lh-eh),Size(w,eh))
+                            drawRect(navy,Offset(x2,h-lh),Size(w,lh))
+                        }
+                        Text("الأصول",fontWeight=FontWeight.Bold)
+                        listOf("الصندوق" to "cash","البنك" to "bank","العملاء" to "receivables","المخزون بالتكلفة" to "inventoryCost").forEach{Text("${it.first}: ${money(dashboard[it.second]?:0.0)}")}
+                        Text("الالتزامات وحقوق الملكية",fontWeight=FontWeight.Bold)
+                        Text("الموردون: ${money(dashboard["payables"]?:0.0)}")
+                        Text("ضريبة مستحقة: ${money(dashboard["vatCollected"]?:0.0)}")
+                        Text("حقوق الملكية التقديرية: ${money(equity)}")
+                    }
+                }
+            }
+            "التقارير التفصيلية" -> {
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        Text("الفترة المحددة تطبق على التقارير الستة",fontWeight=FontWeight.Bold,color=navy)
+                        OutlinedTextField(fromText,{fromText=it},Modifier.fillMaxWidth(),label={Text("من تاريخ (YYYY-MM-DD)")},singleLine=true)
+                        OutlinedTextField(toText,{toText=it},Modifier.fillMaxWidth(),label={Text("إلى تاريخ (YYYY-MM-DD)")},singleLine=true)
+                    }
+                }
+                val reportTypes=listOf(
+                    Triple("SALES","تقرير المبيعات",listOf("رقم الفاتورة","العميل","الدفع","قبل الضريبة","الخصم","الضريبة","الإجمالي","التاريخ")),
+                    Triple("PURCHASES","تقرير المشتريات",listOf("رقم الفاتورة","المورد","الدفع","قبل الخصم","الخصم","الإجمالي","التاريخ")),
+                    Triple("DEBTS","تقرير المديونية",listOf("العميل","الرصيد","حد الائتمان","آخر تحديث")),
+                    Triple("EXPENSES","تقرير المصروفات",listOf("المرجع","الفئة","البيان","الدفع","المبلغ","التاريخ")),
+                    Triple("BALANCE","تقرير الميزانية",listOf("البند","القيمة")),
+                    Triple("VAT","تقرير الضريبة",listOf("الفاتورة","المبلغ الخاضع","النسبة","الضريبة","الإجمالي","التاريخ"))
+                )
+                reportTypes.forEach { (type,title,headers) ->
+                    Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(title,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                            Button(onClick={
+                                runCatching {
+                                    require(to>from) { "نطاق التاريخ غير صحيح" }
+                                    val rows=business.accountingReportRows(type,from,to)
+                                    val file=WindowsPdfReportService.createA4(title,type,headers,rows,business.settings(),from,to-1)
+                                    business.recordIssuedReport(file.nameWithoutExtension,type,title,from,to-1,
+                                        when(type){"SALES"->dashboard["sales"]?:0.0;"PURCHASES"->dashboard["purchases"]?:0.0;"EXPENSES"->dashboard["expenses"]?:0.0;else->0.0})
+                                    file
+                                }.onSuccess { onStatus("تم حفظ التقرير: ${it.absolutePath}") }
+                                    .onFailure { onStatus(it.message?: "تعذر إنشاء التقرير") }
+                            }){Text("حفظ PDF")}
+                        }
+                    }
+                }
+            }
+            "التنبؤ والركود" -> {
+                val products=business.products()
+                val low=products.filter{((it["stockQty"] as Number).toInt())<=((it["minStockAlert"] as Number).toInt())}
+                val stale=products.filter{((it["stockQty"] as Number).toInt())>0}.sortedBy{(it["updatedAt"] as Number).toLong()}
+                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("مؤشر المخزون والتنبؤ",fontWeight=FontWeight.Bold,color=navy)
+                        Text("الأصناف عند حد إعادة الطلب: ${low.size}")
+                        low.forEach{Text("• ${it["name"]} — المتاح ${it["stockQty"]}")}
+                        Text("الأصناف الراكدة المحتملة ورأس المال المجمّد",fontWeight=FontWeight.Bold)
+                        stale.take(20).forEach{p->
+                            val frozen=((p["stockQty"] as Number).toDouble())*((p["costPrice"] as Number).toDouble())
+                            Text("• ${p["name"]} — مخزون ${p["stockQty"]} — تكلفة ${money(frozen)}")
+                        }
+                        Text("توصية: راجع الأصناف عند حد التنبيه أولاً، ثم قيّم المخزون مرتفع التكلفة منخفض الحركة قبل إعادة الشراء.",color=muted)
+                    }
+                }
+            }
+            else -> {
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    listOf("ALL" to "الكل","SALES" to "مبيعات","PURCHASES" to "مشتريات","RECEIPT" to "قبض","PAYMENT" to "صرف","EXPENSES" to "مصروفات","REPORT" to "تقارير").forEach{(v,l)->FilterChip(archiveType==v,{archiveType=v},label={Text(l,fontSize=10.sp)})}
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    listOf("ALL" to "كل الدفع","CASH" to "نقدي","CARD" to "شبكة","CREDIT" to "آجل").forEach{(v,l)->FilterChip(archiveMethod==v,{archiveMethod=v},label={Text(l,fontSize=10.sp)})}
+                }
+                OutlinedTextField(archiveSearch,{archiveSearch=it},Modifier.fillMaxWidth(),label={Text("بحث بالرقم المرجعي REF:...")},singleLine=true)
+                archive.filter { row ->
+                    (archiveType=="ALL" || row["type"]==archiveType) &&
+                        (archiveMethod=="ALL" || row["method"]==archiveMethod) &&
+                        (archiveSearch.isBlank() || row["reference"].toString().contains(archiveSearch,true) || row["title"].toString().contains(archiveSearch,true))
+                }.forEach { row ->
+                    Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(row["reference"].toString(),fontWeight=FontWeight.Bold)
+                                Text(row["title"].toString(),fontSize=12.sp,color=muted)
+                                Text("${row["type"]} • ${row["method"]}",fontSize=11.sp,color=muted)
+                            }
+                            Text(money((row["amount"] as? Number)?.toDouble()?:0.0),fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(showExpense) ExpenseDialog(
+        onDismiss={showExpense=false},
+        onSave={category,note,amount,method->
+            runCatching{business.addExpense(category,note,amount,method)}
+                .onSuccess{revision++;showExpense=false;onStatus("تم تسجيل المصروف $it")}
+                .onFailure{onStatus(it.message?:"تعذر تسجيل المصروف")}
+        }
+    )
+}
+
+@Composable
+private fun AccountingKpi(title:String,value:Double,modifier:Modifier) {
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White)) {
+        Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+            Text(title,fontSize=11.sp,color=Color(0xFF66758A))
+            Text(money(value),fontWeight=FontWeight.Bold,fontSize=13.sp,color=Color(0xFF162B49))
+        }
+    }
+}
+
+@Composable
+private fun ExpenseDialog(onDismiss:()->Unit,onSave:(String,String,Double,String)->Unit) {
+    var category by remember{mutableStateOf("إيجار المحل")};var note by remember{mutableStateOf("")}
+    var amount by remember{mutableStateOf("")};var method by remember{mutableStateOf("CASH")}
+    AlertDialog(onDismissRequest=onDismiss,title={Text("تسجيل مصروف تشغيلي")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+            OutlinedTextField(category,{category=it},label={Text("الفئة")})
+            OutlinedTextField(note,{note=it},label={Text("البيان")})
+            OutlinedTextField(amount,{amount=it},label={Text("المبلغ")})
+            Row{FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")});FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")})}
+        }
+    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(category,note,it,method)}?:Unit){Text("حفظ المصروف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+}
+
+private fun money(value:Double)=DecimalFormat("#,##0.00").format(value)+" ر.س"
