@@ -114,7 +114,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             val barW=size.width/7f
                             values.forEachIndexed { i,v ->
                                 val h=(kotlin.math.abs(v)/max*chartH).toFloat()
-                                val x=size.width*(i*2+1)/8f-barW/2
+                                val x=size.width-size.width*(i*2+1)/8f-barW/2
                                 drawRoundRect(if(v<0) Color(0xFFB42318) else listOf(navy,gold,Color(0xFF6B829D),Color(0xFF168577))[i],
                                     Offset(x,base-h),Size(barW,h),cornerRadius=androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                             }
