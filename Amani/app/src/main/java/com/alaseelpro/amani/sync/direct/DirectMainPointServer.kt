@@ -95,10 +95,23 @@ class DirectMainPointServer(
                 JSONObject().put("ok", false).put("error", error.message ?: "Invalid request")
             }
             val bytes = response.toString().toByteArray(Charsets.UTF_8)
-            val header = ("HTTP/1.1 200 OK\r\n" +
-                "Content-Type: application/json; charset=utf-8\r\n" +
-                "Content-Length: " + bytes.size + "\r\n" +
-                "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
+            val header = buildString {
+                append("HTTP/1.1 200 OK")
+                append('\r')
+                append('\n')
+                append("Content-Type: application/json; charset=utf-8")
+                append('\r')
+                append('\n')
+                append("Content-Length: ")
+                append(bytes.size)
+                append('\r')
+                append('\n')
+                append("Connection: close")
+                append('\r')
+                append('\n')
+                append('\r')
+                append('\n')
+            }.toByteArray(Charsets.US_ASCII)
             client.getOutputStream().apply { write(header); write(bytes); flush() }
         }
     }
