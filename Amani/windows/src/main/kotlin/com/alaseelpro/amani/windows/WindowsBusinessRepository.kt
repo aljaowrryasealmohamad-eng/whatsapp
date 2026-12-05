@@ -788,10 +788,12 @@ internal class WindowsBusinessRepository(
                 java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(it.long("date"))),
                 it.num("debit").toString(),it.num("credit").toString(),it.num("balanceAfter").toString())
         }
-        return WindowsPdfReportService.createStatement(
+        val file=WindowsPdfReportService.createStatement(
             "كشف حساب عميل", listOf("المرجع","البيان","الطريقة","التاريخ","مدين","دائن","الرصيد"),
             rows, settings(), customer.str("name")
         )
+        recordIssuedReport(file.nameWithoutExtension,"CUSTOMER_STATEMENT","كشف حساب عميل",0L,System.currentTimeMillis(),customer.num("balance"),settings().str("pointCode"))
+        return file
     }
 
     fun createSupplierStatementPdf(supplierId: String, methodFilter: String = "ALL"): java.io.File {
@@ -811,14 +813,15 @@ internal class WindowsBusinessRepository(
                 java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(row.long("date"))),
                 row.num("invoiceTotal").toString(),row.num("paidToSupplier").toString(),balance.toString())
         }
-        return WindowsPdfReportService.createStatement(
+        val file=WindowsPdfReportService.createStatement(
             "كشف حساب مورد",listOf("المرجع","النوع","التاريخ","إجمالي الفاتورة","مدفوع","الرصيد"),
             rows,settings(),supplier.str("name")
         )
+        recordIssuedReport(file.nameWithoutExtension,"SUPPLIER_STATEMENT","كشف حساب مورد",0L,System.currentTimeMillis(),supplier.num("balanceOwed"),settings().str("pointCode"))
+        return file
     }
 
-    fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double, branchFilter: String = "ALL") {
-        require(!isBranch) { "إصدار التقارير متاح في الرئيسي فقط" }
+    fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double, branchFilter: String = settings().str("pointCode")) {
         val now = System.currentTimeMillis()
         val point = branchFilter
         db.transaction { c ->
