@@ -194,7 +194,7 @@ internal fun ManualPosScreen(
                 if (overLimit) {
                     Text("تنبيه: الرصيد بعد الفاتورة سيتجاوز حد الائتمان (${businessMoney(projected)} / ${businessMoney(limit)})", color = Color(0xFFB42318))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(allowCreditOverride, { allowCreditOverride = it }, label = { Text("السماح بتجاوز الحد") })
+                        FilterChip(allowCreditOverride, { allowCreditOverride = !allowCreditOverride }, label = { Text("السماح بتجاوز الحد") })
                     }
                 }
                 Button(
@@ -497,7 +497,7 @@ private fun PurchaseEditorDialog(
             OutlinedTextField(qty,{qty=it},label={Text("الكمية")})
             OutlinedTextField(cost,{cost=it},label={Text("سعر التكلفة")})
             OutlinedTextField(selling,{selling=it},label={Text("سعر البيع للعميل")})
-            FilterChip(updateSelling,{updateSelling=it},label={Text("تحديث سعر البيع من الفاتورة")})
+            FilterChip(updateSelling,{updateSelling=!updateSelling},label={Text("تحديث سعر البيع من الفاتورة")})
             Row { FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")});FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")});FilterChip(method=="CREDIT",{method="CREDIT"},label={Text("آجل")}) }
             OutlinedTextField(invoiceRef,{invoiceRef=it},label={Text("مرجع فاتورة المورد")})
             OutlinedButton(onClick={JFileChooser().let{chooser->if(chooser.showOpenDialog(null)==JFileChooser.APPROVE_OPTION)image=chooser.selectedFile.absolutePath}},modifier=Modifier.fillMaxWidth()){Text(if(image.isBlank())"إرفاق صورة الفاتورة من الكمبيوتر" else File(image).name)}
