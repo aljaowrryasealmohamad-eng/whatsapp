@@ -178,9 +178,12 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             snapshot.array("products").forEach { element ->
                 val p = element.asJsonObject
                 connection.prepareStatement(
-                    """INSERT OR REPLACE INTO ProductEntity
+                    """INSERT INTO ProductEntity
                        (productId,name,barcode,price,isActive,updatedAt,stockQty,minStockAlert,costPrice)
-                       VALUES (?,?,?,?,?,?,?,?,?)"""
+                       VALUES (?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(productId) DO UPDATE SET name=excluded.name,barcode=excluded.barcode,
+                       price=excluded.price,isActive=excluded.isActive,updatedAt=excluded.updatedAt,
+                       stockQty=excluded.stockQty,minStockAlert=excluded.minStockAlert,costPrice=excluded.costPrice"""
                 ).use { ps ->
                     ps.setString(1, p.requiredString("productId"))
                     ps.setString(2, p.requiredString("name"))
@@ -197,8 +200,10 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             snapshot.array("customers").forEach { element ->
                 val c = element.asJsonObject
                 connection.prepareStatement(
-                    """INSERT OR REPLACE INTO CustomerEntity
-                       (customerId,name,phone,creditLimit,balance,updatedAt) VALUES (?,?,?,?,?,?)"""
+                    """INSERT INTO CustomerEntity
+                       (customerId,name,phone,creditLimit,balance,updatedAt) VALUES (?,?,?,?,?,?)
+                       ON CONFLICT(customerId) DO UPDATE SET name=excluded.name,phone=excluded.phone,
+                       creditLimit=excluded.creditLimit,balance=excluded.balance,updatedAt=excluded.updatedAt"""
                 ).use { ps ->
                     ps.setString(1, c.requiredString("customerId"))
                     ps.setString(2, c.requiredString("name"))
@@ -210,16 +215,39 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
                 }
             }
             if (permission) {
+                val pendingSupplierIds = connection.createStatement().use { st ->
+                    st.executeQuery(
+                        """SELECT payloadJson FROM SyncOutboxEntity WHERE status='PENDING'
+                           AND entityType IN ('PURCHASE_PUSH','PURCHASE_UPDATE_PUSH','SUPPLIER_PAYMENT_PUSH')"""
+                    ).use { rs ->
+                        buildSet {
+                            while (rs.next()) {
+                                runCatching {
+                                    JsonParser.parseString(rs.getString(1)).asJsonObject.string("supplierId")
+                                }.getOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+                            }
+                        }
+                    }
+                }
                 snapshot.array("suppliers").forEach { element ->
                     val s = element.asJsonObject
+                    val supplierId = s.requiredString("supplierId")
+                    val balance = if (supplierId in pendingSupplierIds) {
+                        connection.prepareStatement("SELECT balanceOwed FROM suppliers WHERE supplierId=?").use { ps ->
+                            ps.setString(1, supplierId)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.getDouble(1) else s.double("balanceOwed", 0.0) }
+                        }
+                    } else s.double("balanceOwed", 0.0)
                     connection.prepareStatement(
-                        """INSERT OR REPLACE INTO suppliers
-                           (supplierId,name,phone,balanceOwed,notes,updatedAt) VALUES (?,?,?,?,?,?)"""
+                        """INSERT INTO suppliers
+                           (supplierId,name,phone,balanceOwed,notes,updatedAt) VALUES (?,?,?,?,?,?)
+                           ON CONFLICT(supplierId) DO UPDATE SET name=excluded.name,phone=excluded.phone,
+                           balanceOwed=excluded.balanceOwed,notes=excluded.notes,updatedAt=excluded.updatedAt"""
                     ).use { ps ->
-                        ps.setString(1, s.requiredString("supplierId"))
+                        ps.setString(1, supplierId)
                         ps.setString(2, s.requiredString("name"))
                         ps.setString(3, s.string("phone"))
-                        ps.setDouble(4, s.double("balanceOwed", 0.0))
+                        ps.setDouble(4, balance)
                         ps.setString(5, s.string("notes"))
                         ps.setLong(6, s.long("updatedAt", packet.createdAt))
                         ps.executeUpdate()
@@ -274,6 +302,11 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
                 }
                 if (entry.string("entityType") == "INVOICE") {
                     connection.prepareStatement("UPDATE InvoiceEntity SET syncStatus='SYNCED' WHERE invoiceUuid=?").use {
+                        it.setString(1, entry.string("entityUuid")); it.executeUpdate()
+                    }
+                }
+                if (entry.string("entityType") == "PURCHASE_PUSH" || entry.string("entityType") == "PURCHASE_UPDATE_PUSH") {
+                    connection.prepareStatement("UPDATE purchases SET syncStatus='SYNCED' WHERE purchaseUuid=?").use {
                         it.setString(1, entry.string("entityUuid")); it.executeUpdate()
                     }
                 }
@@ -640,10 +673,7 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
                 ps.executeUpdate()
             }
         }
-        val oldImage = old?.get("invoiceImagePath")?.toString().orEmpty()
-        if (oldImage.isNotBlank() && oldImage != newImagePath && imageBase64 != null) {
-            runCatching { java.nio.file.Files.deleteIfExists(database.file.parent.resolve(oldImage)) }
-        }
+
     }
 
     private fun acceptSupplierPayment(c: Connection, data: JsonObject, packet: SyncPacket) {
