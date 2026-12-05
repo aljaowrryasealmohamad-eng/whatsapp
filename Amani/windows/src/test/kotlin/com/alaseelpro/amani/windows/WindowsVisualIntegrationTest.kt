@@ -1,5 +1,29 @@
 package com.alaseelpro.amani.windows
 
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ImageComposeScene
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -196,9 +220,29 @@ class WindowsVisualIntegrationTest {
             val finalPdf = File(output, "windows_sales_report.pdf")
             generatedPdf.copyTo(finalPdf, overwrite = true)
 
+            if (!RoleConfig.IS_BRANCH_APP) {
+                renderUiScreenshot(output, "ui_pos_screen.png", "نقطة البيع") {
+                    ManualPosScreen(mainBusiness) { }
+                }
+                renderUiScreenshot(output, "ui_customers_screen.png", "العملاء") {
+                    CustomersScreen(mainBusiness) { }
+                }
+                renderUiScreenshot(output, "ui_inventory_purchases_screen.png", "المخزون والمشتريات والموردين") {
+                    InventoryAndPurchasesScreen(mainBusiness) { }
+                }
+                renderUiScreenshot(output, "ui_accounting_screen.png", "المحاسبة والمخططات") {
+                    AccountingScreen(mainBusiness) { }
+                }
+            }
+
             assertTrue(File(output, "windows_receipt_preview.png").length() > 1000)
             assertTrue(finalPdf.length() > 1000)
             assertTrue(finalPdf.readBytes().take(5).toByteArray().decodeToString().startsWith("%PDF-"))
+            if (!RoleConfig.IS_BRANCH_APP) {
+                listOf("ui_pos_screen.png", "ui_customers_screen.png", "ui_inventory_purchases_screen.png", "ui_accounting_screen.png").forEach { name ->
+                    assertTrue(File(output, name).length() > 1000, "Missing real Compose UI screenshot: $name")
+                }
+            }
         } finally {
             server.stop()
             scope.cancel()
@@ -208,4 +252,44 @@ class WindowsVisualIntegrationTest {
             root.toFile().deleteRecursively()
         }
     }
+    private fun renderUiScreenshot(
+        output: File,
+        fileName: String,
+        screenTitle: String,
+        content: @Composable () -> Unit
+    ) {
+        val scene = ImageComposeScene(width = 1280, height = 800) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme(colorScheme = lightColorScheme()) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxSize().background(Color(0xFFF4F6FA))) {
+                            Column(
+                                Modifier.width(220.dp).fillMaxHeight().background(Color(0xFF17243A)).padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Text("أرجوان الخير", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                listOf("الرئيسية", "نقطة البيع", "العملاء", "الفواتير", "المخزون", "التقارير", "الإعدادات").forEach {
+                                    Text(it, color = Color(0xFFE6EDF7), modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp))
+                                }
+                            }
+                            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text(screenTitle, style = MaterialTheme.typography.headlineMedium, color = Color(0xFF17243A))
+                                content()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val awtImage: BufferedImage = scene.render().toAwtImage()
+            val file = File(output, fileName)
+            check(ImageIO.write(awtImage, "png", file)) { "PNG writer unavailable for $fileName" }
+            check(file.length() > 1000) { "Compose screenshot is empty: $fileName" }
+            awtImage.flush()
+        } finally {
+            scene.close()
+        }
+    }
+
 }
