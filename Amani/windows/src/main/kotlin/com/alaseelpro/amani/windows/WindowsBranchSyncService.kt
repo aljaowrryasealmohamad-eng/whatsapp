@@ -18,6 +18,7 @@ internal class WindowsBranchSyncService(
     private val syncMutex = Mutex()
     @Volatile var lastStatus: String = "لم تبدأ المزامنة"
         private set
+    @Volatile var onSnapshotApplied: (() -> Unit)? = null
 
     fun start() {
         if (syncJob?.isActive == true) return
@@ -52,7 +53,10 @@ internal class WindowsBranchSyncService(
         val transport = HttpRelayTransport(endpoint, token, channelId)
         val manager = EncryptedChannelManager(channelId, pointCode, masterKey, transport)
         val (incoming, envelopeIds) = manager.receiveAndDecrypt()
-        incoming.filter { it.type == SyncMessageType.MASTER_SNAPSHOT }.forEach(repository::applyMasterSnapshot)
+        incoming.filter { it.type == SyncMessageType.MASTER_SNAPSHOT }.forEach {
+            repository.applyMasterSnapshot(it)
+            onSnapshotApplied?.invoke()
+        }
         check(manager.confirmReceived(envelopeIds)) { "تعذر تأكيد استلام الحزم" }
 
         val current = repository.settings()
