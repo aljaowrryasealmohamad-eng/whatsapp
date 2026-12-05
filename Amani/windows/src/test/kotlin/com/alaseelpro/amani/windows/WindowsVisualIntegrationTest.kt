@@ -36,7 +36,6 @@ class WindowsVisualIntegrationTest {
             val mainPos = WindowsPosRepository(mainDb)
             val mainBusiness = WindowsBusinessRepository(mainDb, "mainHub")
             val productId = mainBusiness.saveProduct(null, "صنف اختبار مرئي", "9912345678901", 42.0, 18.0, 20, 2)
-            val customerId = mainBusiness.saveCustomer(null, "عميل اختبار التكامل", "0500000000", 5000.0)
             val supplierId = mainBusiness.saveSupplier(null, "مورد اختبار التكامل", "0550000000", "مورد دورة الاختبار")
             mainBusiness.addExpense("تشغيل", "مصروف اختبار التكامل", 25.0, "CASH")
 
@@ -77,8 +76,24 @@ class WindowsVisualIntegrationTest {
             ).single()["costPrice"] as Number).toDouble())
             assertTrue(branchBusiness.suppliers().any { it["supplierId"] == supplierId })
 
+            // Create the sale customer on BranchPos, then synchronize that customer before invoicing.
+            // This exercises the branch-to-main CUSTOMER_PUSH path and avoids assuming a master snapshot
+            // customer is already available when the branch first comes online.
+            val branchCustomerId = branchBusiness.saveCustomer(
+                null, "عميل اختبار التكامل", "0500000000", 5000.0
+            )
+            runBlocking { sync.syncOnce() }
+            assertEquals(1, mainDb.queryRows(
+                "SELECT customerId FROM CustomerEntity WHERE customerId='$branchCustomerId'"
+            ).size, "Branch-created customer must reach MainHub before its sales invoice")
+
+            val branchStock = (branchDb.queryRows(
+                "SELECT stockQty FROM ProductEntity WHERE productId='$productId'"
+            ).single()["stockQty"] as Number).toInt()
+            assertTrue(branchStock >= 1, "Branch must have stock available before creating the sale invoice")
+
             val invoiceId = branchBusiness.saveInvoice(
-                customerId,
+                branchCustomerId,
                 listOf(WindowsSaleLine("صنف اختبار مرئي", 1.0, 42.0, productId)),
                 0.0,
                 "CASH",
