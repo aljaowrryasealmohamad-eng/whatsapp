@@ -219,6 +219,8 @@ class WindowsVisualIntegrationTest {
                 ?: error("Could not decode the complete thermal receipt PNG")
             val receiptWidthPt = receiptSettings.int("paperWidthMm").let { if (it == 58) 58.0 else 80.0 } * 72.0 / 25.4
             val receiptHeightPt = receiptWidthPt * receiptImage.height.toDouble() / receiptImage.width.toDouble()
+            val receiptHeight = receiptImage.height
+            assertTrue(receiptHeight >= 650, "Thermal receipt image must retain the complete upper section (height=$receiptHeight)")
             PDDocument().use { document ->
                 val page = PDPage(PDRectangle(receiptWidthPt.toFloat(), receiptHeightPt.toFloat()))
                 document.addPage(page)
