@@ -87,7 +87,7 @@ jobs:
       - name: Run encrypted MainHub-BranchPos visual integration
         shell: pwsh
         env:
-          WINDOWS_VISUAL_OUTPUT: Amani/windows/visual-verification-output
+          WINDOWS_VISUAL_OUTPUT: ${{ github.workspace }}\\Amani\\windows\\visual-verification-output
         run: |
           $output = $env:WINDOWS_VISUAL_OUTPUT
           if (Test-Path $output) { Remove-Item $output -Recurse -Force }
