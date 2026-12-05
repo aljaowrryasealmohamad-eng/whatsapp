@@ -748,7 +748,7 @@ internal class WindowsBusinessRepository(
     }
 
     fun customerStatementRows(customerId: String): List<Map<String, Any?>> {
-        val invoices = db.queryRows("SELECT invoiceNumber AS reference,createdAt AS date,paymentMethod AS method,total AS debit,0.0 AS credit,customerName AS description FROM InvoiceEntity WHERE customerId=?") { it.setString(1,customerId) }
+        val invoices = db.queryRows("SELECT invoiceNumber AS reference,createdAt AS date,paymentMethod AS method,total AS debit,CASE WHEN paymentMethod='CREDIT' THEN 0.0 ELSE total END AS credit,customerName AS description FROM InvoiceEntity WHERE customerId=?") { it.setString(1,customerId) }
         val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,CASE WHEN debit>0 THEN 'CREDIT' ELSE COALESCE(paymentMethod,'CREDIT') END AS method,debit,credit,description FROM CustomerLedgerEntity WHERE customerId=? AND (credit>0 OR description LIKE '%افتتاحي%')") { it.setString(1,customerId) }
         val events = (invoices + ledger).sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
         var balance = 0.0
