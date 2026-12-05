@@ -322,6 +322,7 @@ private fun SettingsScreen(
     onPaired: () -> Unit,
     onStatus: (String) -> Unit
 ) {
+    val settingsScope = rememberCoroutineScope()
     var endpoint by remember {
         mutableStateOf(repository.transportEndpoint().ifBlank { defaultLanEndpoint() })
     }
@@ -445,7 +446,7 @@ private fun SettingsScreen(
                         Text("المزامنة التلقائية كل 30 ثانية.", color = Color(0xFF68758A))
                         Button(onClick = {
                             busy = true
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                            settingsScope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         HttpRelayTransport(
