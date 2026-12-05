@@ -20,6 +20,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,10 +68,14 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
     var archiveType by remember { mutableStateOf("ALL") }
     var archiveMethod by remember { mutableStateOf("ALL") }
     var archiveSearch by remember { mutableStateOf("") }
+    var branch by remember { mutableStateOf("ALL") }
+    var branchMenu by remember { mutableStateOf(false) }
+    val branchCodes = remember(revision) { business.branchCodes() }
     val from = runCatching { LocalDate.parse(fromText).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(-1L)
     val to = runCatching { LocalDate.parse(toText).plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrDefault(-1L)
-    val dashboard = remember(revision, from, to) { business.accountingDashboard(from, to) }
-    val archive = remember(revision, from, to) { business.accountingArchive(from, to) }
+    val dashboard = remember(revision, from, to, branch) { business.accountingDashboard(from, to, branch) }
+    val archive = remember(revision, from, to, branch) { business.accountingArchive(from, to, branch) }
+    val trend = remember(from, to, branch) { business.weeklySalesTrend(from, to, branch) }
     val navy = Color(0xFF162B49)
     val gold = Color(0xFFC5A059)
     val tabs = listOf("المتابعة والمخططات","الميزانية العمومية","التقارير التفصيلية","التنبؤ والركود","السجلات والعمليات")
@@ -76,6 +83,17 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             tabs.forEach { label -> FilterChip(tab == label, { tab = label }, label = { Text(label, fontSize = 11.sp) }) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+            Text("نطاق الفرع:",fontWeight=FontWeight.SemiBold,color=navy)
+            Box {
+                OutlinedButton(onClick={branchMenu=true}) { Text(if(branch=="ALL")"كل الفروع" else branch) }
+                DropdownMenu(branchMenu,{branchMenu=false}) {
+                    (listOf("ALL")+branchCodes).distinct().forEach { code ->
+                        DropdownMenuItem(text={Text(if(code=="ALL")"كل الفروع" else code)},onClick={branch=code;branchMenu=false;revision++})
+                    }
+                }
+            }
         }
         when (tab) {
             "المتابعة والمخططات" -> {
@@ -138,15 +156,15 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                 }
             }
             "الميزانية العمومية" -> {
-                val assets=(dashboard["cash"]?:0.0)+(dashboard["bank"]?:0.0)+(dashboard["receivables"]?:0.0)+(dashboard["inventoryCost"]?:0.0)
-                val liabilities=(dashboard["payables"]?:0.0)+(dashboard["vatCollected"]?:0.0)
-                val equity=assets-liabilities
+                val assets=dashboard["assets"]?:0.0
+                val liabilities=dashboard["liabilities"]?:0.0
+                val equity=dashboard["equity"]?:0.0
                 Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                         Text("معادلة التوازن المحاسبي",fontWeight=FontWeight.Bold,color=navy)
                         Text("الأصول = الالتزامات + حقوق الملكية",fontSize=17.sp,fontWeight=FontWeight.Bold)
                         Text("${accountingMoney(assets)} = ${accountingMoney(liabilities)} + ${accountingMoney(equity)}")
-                        Text("فرق التوازن: ${accountingMoney(assets-liabilities-equity)}",color=Color(0xFF168577),fontWeight=FontWeight.Bold)
+                        Text("فرق التوازن: ${accountingMoney(dashboard["balanceGap"]?:0.0)}",color=Color(0xFF168577),fontWeight=FontWeight.Bold)
                         Canvas(Modifier.fillMaxWidth().height(190.dp)) {
                             val max=maxOf(assets,liabilities+equity,1.0)
                             val h=size.height-20.dp.toPx()
@@ -162,7 +180,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                         Text("الالتزامات وحقوق الملكية",fontWeight=FontWeight.Bold)
                         Text("الموردون: ${accountingMoney(dashboard["payables"]?:0.0)}")
                         Text("ضريبة مستحقة: ${accountingMoney(dashboard["vatCollected"]?:0.0)}")
-                        Text("حقوق الملكية التقديرية: ${accountingMoney(equity)}")
+                        Text("حقوق الملكية: ${accountingMoney(equity)}")
                     }
                 }
             }
@@ -184,12 +202,12 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                     }
                 }
                 val reportTypes=listOf(
-                    Triple("SALES","تقرير المبيعات",listOf("رقم الفاتورة","العميل","الدفع","قبل الضريبة","الخصم","الضريبة","الإجمالي","التاريخ")),
-                    Triple("PURCHASES","تقرير المشتريات",listOf("رقم الفاتورة","المورد","الدفع","قبل الخصم","الخصم","الإجمالي","التاريخ")),
-                    Triple("DEBTS","تقرير المديونية",listOf("العميل","الرصيد","حد الائتمان","آخر تحديث")),
-                    Triple("EXPENSES","تقرير المصروفات",listOf("المرجع","الفئة","البيان","الدفع","المبلغ","التاريخ")),
-                    Triple("BALANCE","تقرير الميزانية",listOf("البند","القيمة")),
-                    Triple("VAT","تقرير الضريبة",listOf("الفاتورة","المبلغ الخاضع","النسبة","الضريبة","الإجمالي","التاريخ"))
+                    Triple("SALES","تقرير المبيعات",listOf("المرجع","العميل","طريقة الدفع","الإجمالي")),
+                    Triple("PURCHASES","تقرير المشتريات",listOf("المرجع","المورد","طريقة الدفع","الإجمالي")),
+                    Triple("DEBTS","تقرير المديونية",listOf("النوع","الاسم","البيان","الرصيد")),
+                    Triple("EXPENSES","تقرير المصروفات",listOf("المرجع","الفئة","طريقة الدفع","المبلغ")),
+                    Triple("BALANCE","تقرير الميزانية",listOf("التصنيف","البند","التفصيل","القيمة")),
+                    Triple("VAT","تقرير الضريبة",listOf("الفاتورة","العميل","البيان","الضريبة"))
                 )
                 reportTypes.forEach { (type,title,headers) ->
                     Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
@@ -198,10 +216,10 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             Button(onClick={
                                 runCatching {
                                     require(from>=0L && to>from) { "أدخل تاريخي البداية والنهاية بصيغة YYYY-MM-DD وتأكد من صحة النطاق" }
-                                    val rows=business.accountingReportRows(type,from,to)
+                                    val rows=business.accountingReportRows(type,from,to,branch)
                                     val file=WindowsPdfReportService.createA4(title,type,headers,rows,business.settings(),from,to-1)
                                     business.recordIssuedReport(file.nameWithoutExtension,type,title,from,to-1,
-                                        when(type){"SALES"->dashboard["sales"]?:0.0;"PURCHASES"->dashboard["purchases"]?:0.0;"EXPENSES"->dashboard["expenses"]?:0.0;else->0.0})
+                                        when(type){"SALES"->dashboard["sales"]?:0.0;"PURCHASES"->dashboard["purchases"]?:0.0;"DEBTS"->(dashboard["receivables"]?:0.0)+(dashboard["payables"]?:0.0);"EXPENSES"->dashboard["expenses"]?:0.0;"BALANCE"->dashboard["assets"]?:0.0;else->dashboard["vatCollected"]?:0.0},branch)
                                     file
                                 }.onSuccess { lastReportFile=it; onStatus("تم حفظ التقرير: ${it.absolutePath}") }
                                     .onFailure { onStatus(it.message?: "تعذر إنشاء التقرير") }
@@ -212,16 +230,16 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
             }
             "التنبؤ والركود" -> {
                 val now=System.currentTimeMillis()
-                val since=now-30L*24*60*60*1000
-                val inventory=business.forecastInventory(since)
-                val trend=business.weeklySalesTrend()
-                val low=inventory.filter{(it["stockQty"] as Number).toInt()<=(it["minStockAlert"] as Number).toInt()}
-                val stale=inventory.filter{(it["stockQty"] as Number).toInt()>0&&(it["soldQty"] as Number).toDouble()==0.0}
-                val frozen=stale.sumOf{(it["stockQty"] as Number).toDouble()*(it["costPrice"] as Number).toDouble()}
-                val delayed=business.delayedCustomers(since)
+                val monthStart=(dashboard["monthStart"]?:0.0).toLong()
+                val inventory=business.forecastInventory(monthStart)
+                val stale=inventory.filter{it["stale"]==true}
+                val low=inventory.filter{it["lowStock"]==true}
+                val stockout=inventory.filter{(it["stockoutDays"] as? Number)?.toInt()?.let{d->d>0}==true}.sortedBy{(it["stockoutDays"] as Number).toInt()}
+                val frozen=stale.sumOf{(it["frozenCapital"] as Number).toDouble()}
+                val delayed=business.delayedCustomers(now-30L*86_400_000L)
                 Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("التنبؤ الخطي بالمبيعات — آخر أربعة أسابيع",fontWeight=FontWeight.Bold,color=navy)
+                        Text("التنبؤ الخطي بالمبيعات للفترة المحددة",fontWeight=FontWeight.Bold,color=navy)
                         Canvas(Modifier.fillMaxWidth().height(180.dp)) {
                             val max=trend.maxOrNull()?.coerceAtLeast(1.0)?:1.0
                             val points=trend.mapIndexed { i,v ->
@@ -234,22 +252,22 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             }
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                            listOf("الأسبوع 1","الأسبوع 2","الأسبوع 3","الأسبوع 4").forEach{Text(it,fontSize=10.sp,color=accountingMuted)}
+                            listOf("1","2","3","4").forEach{Text("الفترة $it",fontSize=10.sp,color=accountingMuted)}
                         }
-                        Text("توقع نفاد المخزون",fontWeight=FontWeight.Bold,color=navy)
-                        inventory.filter{(it["soldQty"] as Number).toDouble()>0.0}.forEach{p->
-                            val daily=(p["soldQty"] as Number).toDouble()/30.0
-                            val days=(p["stockQty"] as Number).toDouble()/daily
-                            Text("• ${p["name"]}: متوقع يكفي ${days.toInt()} يوماً تقريباً — المتاح ${p["stockQty"]}")
+                        Text("توقع نفاد المخزون خلال الشهر الحالي",fontWeight=FontWeight.Bold,color=navy)
+                        stockout.forEach{p->Text("• ${p["name"]}: ${p["stockoutDays"]} يوماً تقريباً — المتاح ${p["stockQty"]}")}
+                        Text("توقع مبيعات الشهر: ${accountingMoney(dashboard["projectedMonthSales"]?:0.0)}")
+                        Text("توقع ربح الشهر: ${accountingMoney(dashboard["projectedMonthProfit"]?:0.0)}")
+                        Text("الأصناف الراكدة خلال آخر 14 يوماً ورأس المال المجمّد",fontWeight=FontWeight.Bold,color=navy)
+                        Text("عدد الأصناف: ${stale.size} — رأس المال المجمّد: ${accountingMoney(frozen)}")
+                        stale.sortedByDescending{(it["frozenCapital"] as Number).toDouble()}.take(20).forEach{p->
+                            Text("• ${p["name"]} — مخزون ${p["stockQty"]} — ${accountingMoney((p["frozenCapital"] as Number).toDouble())}")
                         }
-                        Text("الأصناف الراكدة ورأس المال المجمّد",fontWeight=FontWeight.Bold,color=navy)
-                        Text("عدد الأصناف دون حركة بيع خلال 30 يوماً: ${stale.size} — رأس المال المجمّد بالتكلفة: ${accountingMoney(frozen)}")
-                        stale.take(20).forEach{p->Text("• ${p["name"]} — مخزون ${p["stockQty"]} — ${accountingMoney((p["stockQty"] as Number).toDouble()*(p["costPrice"] as Number).toDouble())}")}
                         Text("تنبيهات إعادة الطلب: ${low.size}",fontWeight=FontWeight.Bold,color=navy)
                         low.forEach{Text("• ${it["name"]}: ${it["stockQty"]} متاح / حد التنبيه ${it["minStockAlert"]}")}
-                        Text("تأخر التحصيل — عملاء بلا حركة حسابية خلال 30 يوماً",fontWeight=FontWeight.Bold,color=navy)
+                        Text("تأخر التحصيل — آخر حركة مدينة أقدم من 30 يوماً",fontWeight=FontWeight.Bold,color=navy)
                         delayed.take(20).forEach{p->Text("• ${p["name"]}: ${accountingMoney((p["balance"] as Number).toDouble())}")}
-                        Text("التوصيات: قدّم إعادة طلب الأصناف التي يقل مخزونها عن حد التنبيه، وراجع الأصناف الراكدة مرتفعة التكلفة، وتواصل مع العملاء ذوي الأرصدة القديمة.",color=accountingMuted)
+                        Text("التوصيات: راجع الأصناف المتوقّع نفادها قريباً، وأوقف إعادة شراء الأصناف الراكدة مرتفعة التكلفة، وتابع العملاء ذوي الأرصدة القديمة.",color=accountingMuted)
                     }
                 }
             }
