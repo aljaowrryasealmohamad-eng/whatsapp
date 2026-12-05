@@ -166,10 +166,10 @@ internal object WindowsPrinterManager {
         val pad = if (data.paperWidthMm == 58) 24 else 36
         val rightX = width - pad
         val contentWidth = width - pad * 2
-        val canvasHeight = 1400 + data.items.size * 36
+        val canvasHeight = 1600 + data.items.size * 48
         val image = BufferedImage(width, canvasHeight, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
-        var y = 32
+        var y = 36f
         var finalY = 1
         try {
             g.color = AwtColor.WHITE
@@ -183,9 +183,9 @@ internal object WindowsPrinterManager {
             val solid = java.awt.BasicStroke(2f)
             val doubleRule = {
                 g.stroke = solid
-                g.drawLine(pad, y, rightX, y)
-                g.drawLine(pad, y + 5, rightX, y + 5)
-                y += 18
+                g.drawLine(pad, y.toInt(), rightX, y.toInt())
+                g.drawLine(pad, y.toInt() + 5, rightX, y.toInt() + 5)
+                y += 18f
             }
 
             if (data.storeLogoPath.isNotBlank()) {
@@ -195,36 +195,47 @@ internal object WindowsPrinterManager {
                         val maxW = (contentWidth * 0.68f).toInt()
                         val maxH = 124
                         val ratio = min(maxW.toFloat() / logo.width, maxH.toFloat() / logo.height)
-                        val w = (logo.width * ratio).toInt().coerceAtLeast(1)
-                        val h = (logo.height * ratio).toInt().coerceAtLeast(1)
-                        g.drawImage(logo, (width - w) / 2, y, w, h, null)
-                        y += h + 12
+                        val logoWidth = (logo.width * ratio).toInt().coerceAtLeast(1)
+                        val logoHeight = (logo.height * ratio).toInt().coerceAtLeast(1)
+                        g.drawImage(logo, (width - logoWidth) / 2, y.toInt(), logoWidth, logoHeight, null)
+                        y += logoHeight + 16f
                         logo.flush()
                     }
                 }
             }
-            y += drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y, contentWidth, 26f, true, Align.CENTER)
-            if (data.storeAddress.isNotBlank()) y += drawWrapped(g, data.storeAddress, pad, y + 2, contentWidth, 20f, false, Align.CENTER)
-            if (data.storePhone.isNotBlank()) y += drawWrapped(g, "هاتف المتجر: ${data.storePhone}", pad, y + 2, contentWidth, 21f, false, Align.CENTER)
+
+            drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
+            y += 28f
+            if (data.storeAddress.isNotBlank()) drawWrapped(g, data.storeAddress, pad, y.toInt(), contentWidth, 20f, false, Align.CENTER)
+            y += 22f
+            if (data.storePhone.isNotBlank()) drawWrapped(g, "هاتف المتجر: \${data.storePhone}", pad, y.toInt(), contentWidth, 21f, false, Align.CENTER)
+            y += 22f
             val date = SimpleDateFormat("yyyy/MM/dd hh:mma", Locale.US).format(Date(data.createdAt))
-            y += drawWrapped(g, date, pad, y + 4, contentWidth, 19f, false, Align.CENTER) + 12
+            drawWrapped(g, date, pad, y.toInt(), contentWidth, 19f, false, Align.CENTER)
+            y += 22f
 
             g.stroke = dashed
-            g.drawLine(pad, y, rightX, y)
-            y += 12
-            y += drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y, contentWidth, 26f, true, Align.CENTER) + 8
+            g.drawLine(pad, y.toInt(), rightX, y.toInt())
+            y += 20f
+            drawWrapped(g, "فاتورة #\${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
+            y += 26f
             g.stroke = dashed
-            g.drawLine(pad, y, rightX, y)
-            y += 14
+            g.drawLine(pad, y.toInt(), rightX, y.toInt())
+            y += 22f
 
-            y += drawWrapped(g, "العميل: ${data.customerName}", pad, y, contentWidth, 18f, true, Align.RIGHT)
-            y += drawWrapped(g, "الجوال: ${data.customerPhone?.takeIf { it.isNotBlank() } ?: "—"}", pad, y + 2, contentWidth, 18f, true, Align.RIGHT)
-            y += drawWrapped(g, "النقطة: ${data.pointCode}", pad, y + 2, contentWidth, 18f, true, Align.RIGHT)
-            y += drawWrapped(g, "طريقة الدفع: ${paymentLabel(data.paymentMethod)}", pad, y + 2, contentWidth, 18f, true, Align.RIGHT) + 12
+            drawWrapped(g, "العميل: \${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            y += 24f
+            drawWrapped(g, "الجوال: \${data.customerPhone?.takeIf { it.isNotBlank() } ?: "—"}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            y += 24f
+            drawWrapped(g, "النقطة: \${data.pointCode}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            y += 24f
+            drawWrapped(g, "طريقة الدفع: \${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            y += 24f
 
             g.stroke = dashed
-            g.drawLine(pad, y, rightX, y)
-            y += 8
+            g.drawLine(pad, y.toInt(), rightX, y.toInt())
+            y += 18f
+
             val nameW = (contentWidth * 0.42f).toInt()
             val qtyW = (contentWidth * 0.14f).toInt()
             val priceW = (contentWidth * 0.21f).toInt()
@@ -235,57 +246,62 @@ internal object WindowsPrinterManager {
                 Triple(rightX - nameW - qtyW - priceW, priceW, Align.CENTER),
                 Triple(pad, totalW, Align.LEFT)
             )
-            val headers = listOf("الصنف", "الكمية", "السعر", "المجموع")
-            headers.forEachIndexed { i, label ->
+            listOf("الصنف", "الكمية", "السعر", "المجموع").forEachIndexed { i, label ->
                 val (left, cellWidth, align) = columns[i]
-                drawWrapped(g, label, left, y, cellWidth, 16f, true, align)
+                drawWrapped(g, label, left, y.toInt(), cellWidth, 16f, true, align)
             }
-            y += 30
+            y += 22f
             g.stroke = dashed
-            g.drawLine(pad, y, rightX, y)
-            y += 22
+            g.drawLine(pad, y.toInt(), rightX, y.toInt())
+            y += 22f
+
             data.items.forEach { item ->
                 val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
-                var rowHeight = 0
                 values.forEachIndexed { i, value ->
                     val (left, cellWidth, align) = columns[i]
-                    rowHeight = max(rowHeight, drawWrapped(g, value, left, y, cellWidth, 16f, true, align))
+                    drawWrapped(g, value, left, y.toInt(), cellWidth, 16f, true, align)
                 }
-                y += 26
+                y += 26f
             }
             g.stroke = dashed
-            g.drawLine(pad, y, rightX, y)
-            y += 13
+            g.drawLine(pad, y.toInt(), rightX, y.toInt())
+            y += 16f
+
             doubleRule()
-            y += drawAmount(g, "الخصم", data.discount, pad, rightX, y, false)
-            y += drawAmount(g, "المجموع الفرعي", data.subtotal, pad, rightX, y, false)
+            y += drawAmount(g, "الخصم", data.discount, pad, rightX, y.toInt(), false)
+            y += drawAmount(g, "المجموع الفرعي", data.subtotal, pad, rightX, y.toInt(), false)
             if (data.taxEnabled) {
-                y += drawAmount(g, "قبل الضريبة", data.beforeTax, pad, rightX, y, false)
-                y += drawAmount(g, "ضريبة القيمة المضافة (${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y, false)
+                y += drawAmount(g, "قبل الضريبة", data.beforeTax, pad, rightX, y.toInt(), false)
+                y += drawAmount(g, "ضريبة القيمة المضافة (\${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y.toInt(), false)
             }
             doubleRule()
-            y += drawAmount(g, "الإجمالي", data.total, pad, rightX, y, true) + 7
+            y += drawAmount(g, "الإجمالي", data.total, pad, rightX, y.toInt(), true) + 7
             doubleRule()
-            y += 4
+            y += 4f
 
             if (data.qrPayload.isNotBlank()) {
                 val qrSize = 190
-                val qrTop = y + 14
+                val qrTop = y + 14f
                 val qr = QRCodeWriter().encode(
                     data.qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize,
                     mapOf(EncodeHintType.MARGIN to 1)
                 )
                 val left = (width - qrSize) / 2
                 for (row in 0 until qr.height) for (col in 0 until qr.width) {
-                    if (qr[col, row]) g.fillRect(left + col, qrTop + row, 1, 1)
+                    if (qr[col, row]) g.fillRect(left + col, qrTop.toInt() + row, 1, 1)
                 }
-                y = qrTop + qrSize + 34
+                y = qrTop + qrSize + 36f
             }
-            y += drawWrapped(g, "شكراً لزيارتكم", pad, y, contentWidth, 23f, true, Align.CENTER) + 5
+
+            val thanksLayout = textLayout("شكراً لزيارتكم", Font("Tahoma", Font.BOLD, 23), g)
+            thanksLayout.draw(g, ((width - thanksLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), y)
+            y += 28f
             if (data.footerText.isNotBlank()) {
-                y += drawWrapped(g, data.footerText, pad, y, contentWidth, 19f, false, Align.CENTER)
+                val footerLayout = textLayout(data.footerText, Font("Tahoma", Font.PLAIN, 19), g)
+                footerLayout.draw(g, ((width - footerLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), y)
+                y += 24f
             }
-            finalY = y + 24
+            finalY = (y + 28f).toInt()
         } finally {
             g.dispose()
         }
