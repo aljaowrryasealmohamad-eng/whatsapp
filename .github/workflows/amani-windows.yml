@@ -110,7 +110,7 @@ jobs:
         with:
           name: windows-visual-verification
           path: Amani/windows/visual-verification-output/*
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Build MainHub Windows EXE
