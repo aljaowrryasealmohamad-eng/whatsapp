@@ -342,10 +342,6 @@ private fun PurchaseInvoiceDialog(
                     OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
                     OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
-                    OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
-                }
                 OutlinedTextField(
                     sellingPrice,
                     { sellingPrice = it },
