@@ -1,7 +1,7 @@
 package com.alaseelpro.amani
 
 import android.content.Context
-import android.content.Intent
+import android.content.Intent\nimport android.content.ContentValues\nimport android.os.Build\nimport android.provider.MediaStore\nimport android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
@@ -116,10 +116,38 @@ private fun sharePdf(context: Context, file: File) {
 }
 
 private fun savePdf(context: Context, source: File) {
-    val folder = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "AmaniPreviews")
-    check(folder.exists() || folder.mkdirs()) { "تعذر إنشاء مجلد الحفظ" }
-    val target = File(folder, source.nameWithoutExtension + "-preview.pdf")
-    FileInputStream(source).use { input -> FileOutputStream(target).use { output -> input.copyTo(output); output.fd.sync() } }
+    runCatching {
+        val displayName = source.nameWithoutExtension + "-preview.pdf"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_DOWNLOADS}/AmaniPreviews")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("تعذر إنشاء ملف PDF في التنزيلات")
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    FileInputStream(source).use { input -> input.copyTo(output) }
+                } ?: error("تعذر فتح ملف PDF للحفظ")
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val folder = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "AmaniPreviews")
+            check(folder.exists() || folder.mkdirs()) { "تعذر إنشاء مجلد الحفظ" }
+            val target = File(folder, displayName)
+            FileInputStream(source).use { input -> FileOutputStream(target).use { output -> input.copyTo(output); output.fd.sync() } }
+        }
+        Toast.makeText(context, "تم حفظ PDF في Downloads/AmaniPreviews", Toast.LENGTH_LONG).show()
+    }.onFailure {
+        Toast.makeText(context, it.localizedMessage ?: "تعذر حفظ PDF", Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun printPdf(context: Context, file: File) {
