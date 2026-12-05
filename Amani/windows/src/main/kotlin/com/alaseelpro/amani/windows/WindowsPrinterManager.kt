@@ -22,6 +22,7 @@ import javax.print.DocFlavor
 import javax.print.PrintService
 import javax.print.PrintServiceLookup
 import javax.print.SimpleDoc
+import javax.imageio.ImageIO
 
 internal object WindowsPrinterManager {
     fun installedPrinters(): List<String> =
@@ -91,6 +92,19 @@ internal object WindowsPrinterManager {
             output.write(bytes)
         }
         return Base64.getEncoder().encodeToString(output.toByteArray())
+    }
+
+    fun writeReceiptPreview(
+        destination: File,
+        widthMm: Int,
+        lines: List<String>,
+        qrPayload: String
+    ): File {
+        require(widthMm == 58 || widthMm == 80) { "عرض الورق المدعوم 58 أو 80 مم" }
+        destination.absoluteFile.parentFile?.mkdirs()
+        val image = renderReceipt(widthMm, lines, qrPayload)
+        check(ImageIO.write(image, "png", destination)) { "تعذر حفظ معاينة الإيصال PNG" }
+        return destination
     }
 
     private fun renderReceipt(widthMm: Int, lines: List<String>, qrPayload: String): BufferedImage {
