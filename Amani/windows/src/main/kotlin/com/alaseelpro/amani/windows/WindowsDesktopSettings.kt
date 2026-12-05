@@ -29,21 +29,21 @@ import javax.swing.JFileChooser
 
 @Composable
 internal fun IdentityTaxSettingsCard(business: WindowsBusinessRepository, onStatus: (String) -> Unit) {
-    val initial = remember { business.settings() }
-    val extras = remember { business.taxExtras() }
-    var storeName by remember { mutableStateOf(initial["storeName"]?.toString().orEmpty()) }
-    var department by remember { mutableStateOf(initial["departmentName"]?.toString().orEmpty()) }
-    var address by remember { mutableStateOf(initial["storeAddress"]?.toString().orEmpty()) }
-    var phone by remember { mutableStateOf(initial["storePhone"]?.toString().orEmpty()) }
-    var email by remember { mutableStateOf(initial["storeEmail"]?.toString().orEmpty()) }
-    var website by remember { mutableStateOf(initial["storeWebsite"]?.toString().orEmpty()) }
-    var logo by remember { mutableStateOf(initial["storeLogoPath"]?.toString().orEmpty()) }
-    var footer by remember { mutableStateOf(initial["footerText"]?.toString().orEmpty()) }
-    var taxEnabled by remember { mutableStateOf((initial["isTaxEnabled"] as? Number)?.toInt() == 1) }
-    var taxRate by remember { mutableStateOf(initial["taxRate"]?.toString() ?: "15") }
-    var showQr by remember { mutableStateOf((initial["showQr"] as? Number)?.toInt() != 0) }
-    var inclusive by remember { mutableStateOf(extras.isPriceTaxInclusive) }
-    var vatNumber by remember { mutableStateOf(extras.sellerVatNumber) }
+    val initial = business.settings()
+    val extras = business.taxExtras()
+    var storeName by remember(initial["storeName"]?.toString().orEmpty()) { mutableStateOf(initial["storeName"]?.toString().orEmpty()) }
+    var department by remember(initial["departmentName"]?.toString().orEmpty()) { mutableStateOf(initial["departmentName"]?.toString().orEmpty()) }
+    var address by remember(initial["storeAddress"]?.toString().orEmpty()) { mutableStateOf(initial["storeAddress"]?.toString().orEmpty()) }
+    var phone by remember(initial["storePhone"]?.toString().orEmpty()) { mutableStateOf(initial["storePhone"]?.toString().orEmpty()) }
+    var email by remember(initial["storeEmail"]?.toString().orEmpty()) { mutableStateOf(initial["storeEmail"]?.toString().orEmpty()) }
+    var website by remember(initial["storeWebsite"]?.toString().orEmpty()) { mutableStateOf(initial["storeWebsite"]?.toString().orEmpty()) }
+    var logo by remember(initial["storeLogoPath"]?.toString().orEmpty()) { mutableStateOf(initial["storeLogoPath"]?.toString().orEmpty()) }
+    var footer by remember(initial["footerText"]?.toString().orEmpty()) { mutableStateOf(initial["footerText"]?.toString().orEmpty()) }
+    var taxEnabled by remember((initial["isTaxEnabled"] as? Number)?.toInt() == 1) { mutableStateOf((initial["isTaxEnabled"] as? Number)?.toInt() == 1) }
+    var taxRate by remember(initial["taxRate"]?.toString() ?: "15") { mutableStateOf(initial["taxRate"]?.toString() ?: "15") }
+    var showQr by remember((initial["showQr"] as? Number)?.toInt() != 0) { mutableStateOf((initial["showQr"] as? Number)?.toInt() != 0) }
+    var inclusive by remember(extras.isPriceTaxInclusive) { mutableStateOf(extras.isPriceTaxInclusive) }
+    var vatNumber by remember(extras.sellerVatNumber) { mutableStateOf(extras.sellerVatNumber) }
 
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
