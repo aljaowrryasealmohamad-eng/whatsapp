@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -144,6 +145,21 @@ private fun DesktopApp(
                         repository.pointCode() != "P00" &&
                         repository.currentChannelId().isNotBlank()
                 )
+            }
+            var permissionRevision by remember { mutableIntStateOf(0) }
+            DisposableEffect(branchSync) {
+                branchSync.onSnapshotApplied = {
+                    scope.launch(Dispatchers.Main) { permissionRevision += 1 }
+                }
+                onDispose { branchSync.onSnapshotApplied = null }
+            }
+            LaunchedEffect(permissionRevision) {
+                if (RoleConfig.IS_BRANCH_APP &&
+                    selected == DesktopSection.PURCHASES &&
+                    repository.settings()["canAccessPurchases"].asIntValue() != 1
+                ) {
+                    selected = DesktopSection.INVENTORY
+                }
             }
 
             LaunchedEffect(Unit) {
