@@ -171,6 +171,8 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             "showQr" to (s.int("showQr") != 0),
             "isTaxEnabled" to (s.int("isTaxEnabled") != 0),
             "taxRate" to s.double("taxRate"),
+            "isPriceTaxInclusive" to WindowsExtendedSettings.read().isPriceTaxInclusive,
+            "sellerVatNumber" to WindowsExtendedSettings.read().sellerVatNumber,
             "storeLogoBase64" to encodeLogo(s.string("storeLogoPath")),
             "suppliers" to suppliers
         )
@@ -303,6 +305,12 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
                 ps.executeUpdate()
             }
         }
+        WindowsExtendedSettings.write(
+            WindowsTaxExtras(
+                isPriceTaxInclusive = snapshot.bool("isPriceTaxInclusive", false),
+                sellerVatNumber = snapshot.string("sellerVatNumber")
+            )
+        )
     }
 
     fun pendingOutbox(): List<Map<String, Any?>> =
