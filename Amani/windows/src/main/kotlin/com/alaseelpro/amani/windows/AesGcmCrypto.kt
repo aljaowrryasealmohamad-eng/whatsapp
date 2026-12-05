@@ -77,9 +77,11 @@ internal object PairingCode {
             val json = String(Base64.getDecoder().decode(code.removePrefix(PREFIX)), Charsets.UTF_8)
             gson.fromJson(json, PairingConfig::class.java)
         }.getOrNull()?.takeIf {
-            it.channelId.isNotBlank() && it.assignedPointCode.startsWith("P") &&
-                it.masterKeyBase64.isNotBlank() && it.transportEndpoint.isNotBlank() &&
-                it.transportToken.isNotBlank()
+            val keyIs256Bit = runCatching { Base64.getDecoder().decode(it.masterKeyBase64).size == 32 }.getOrDefault(false)
+            val tokenIs32Bytes = runCatching { Base64.getUrlDecoder().decode(it.transportToken).size == 32 }.getOrDefault(false)
+            it.channelId.isNotBlank() && it.assignedPointCode.matches(Regex("P[0-9]{2,4}")) &&
+                it.assignedPointCode != "P01" && keyIs256Bit && tokenIs32Bytes &&
+                (it.transportEndpoint.startsWith("http://") || it.transportEndpoint.startsWith("https://"))
         }
     }
 
