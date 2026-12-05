@@ -23,6 +23,14 @@ class ChannelCompatibilityTest {
     }
 
     @Test
+    fun decryptsPublishedAes256GcmKnownAnswerVector() {
+        val key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        val iv = "AAAAAAAAAAAAAAAA"
+        val tag = "Uw+K+8dFNrm pY7TxxMtziw==".replace(" ", "")
+        assertEquals("", AesGcmCrypto.decrypt(tag, iv, key, ""))
+    }
+
+    @Test
     fun pairingCodeMatchesPoslinkBase64Format() {
         val key = AesGcmCrypto.generateChannelKeyBase64()
         val token = PairingCode.generateTransportToken()
