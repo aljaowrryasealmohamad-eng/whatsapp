@@ -48,6 +48,8 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
+private val accountingMuted = Color(0xFF66758A)
+
 @Composable
 internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (String) -> Unit) {
     if (RoleConfig.IS_BRANCH_APP) {
@@ -125,12 +127,12 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             }
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                 labels.forEachIndexed { i,l -> Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Text("●",color=colors[i]);Text(l,Modifier.weight(1f),fontSize=12.sp);Text(money(values[i]),fontSize=11.sp)
+                                    Text("●",color=colors[i]);Text(l,Modifier.weight(1f),fontSize=12.sp);Text(accountingMoney(values[i]),fontSize=11.sp)
                                 } }
                             }
                         }
-                        Text("الصندوق: ${money(dashboard["cash"]?:0.0)} • الذمم المدينة: ${money(dashboard["receivables"]?:0.0)}")
-                        Text("ضريبة المخرجات: ${money(dashboard["vatCollected"]?:0.0)}")
+                        Text("الصندوق: ${accountingMoney(dashboard["cash"]?:0.0)} • الذمم المدينة: ${accountingMoney(dashboard["receivables"]?:0.0)}")
+                        Text("ضريبة المخرجات: ${accountingMoney(dashboard["vatCollected"]?:0.0)}")
                         Button(onClick={showExpense=true}){Text("+ تسجيل مصروف تشغيلي")}
                     }
                 }
@@ -143,8 +145,8 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                     Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                         Text("معادلة التوازن المحاسبي",fontWeight=FontWeight.Bold,color=navy)
                         Text("الأصول = الالتزامات + حقوق الملكية",fontSize=17.sp,fontWeight=FontWeight.Bold)
-                        Text("${money(assets)} = ${money(liabilities)} + ${money(equity)}")
-                        Text("فرق التوازن: ${money(assets-liabilities-equity)}",color=Color(0xFF168577),fontWeight=FontWeight.Bold)
+                        Text("${accountingMoney(assets)} = ${accountingMoney(liabilities)} + ${accountingMoney(equity)}")
+                        Text("فرق التوازن: ${accountingMoney(assets-liabilities-equity)}",color=Color(0xFF168577),fontWeight=FontWeight.Bold)
                         Canvas(Modifier.fillMaxWidth().height(190.dp)) {
                             val max=maxOf(assets,liabilities+equity,1.0)
                             val h=size.height-20.dp.toPx()
@@ -156,11 +158,11 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             drawRect(navy,Offset(x2,h-lh),Size(w,lh))
                         }
                         Text("الأصول",fontWeight=FontWeight.Bold)
-                        listOf("الصندوق" to "cash","البنك" to "bank","العملاء" to "receivables","المخزون بالتكلفة" to "inventoryCost").forEach{Text("${it.first}: ${money(dashboard[it.second]?:0.0)}")}
+                        listOf("الصندوق" to "cash","البنك" to "bank","العملاء" to "receivables","المخزون بالتكلفة" to "inventoryCost").forEach{Text("${it.first}: ${accountingMoney(dashboard[it.second]?:0.0)}")}
                         Text("الالتزامات وحقوق الملكية",fontWeight=FontWeight.Bold)
-                        Text("الموردون: ${money(dashboard["payables"]?:0.0)}")
-                        Text("ضريبة مستحقة: ${money(dashboard["vatCollected"]?:0.0)}")
-                        Text("حقوق الملكية التقديرية: ${money(equity)}")
+                        Text("الموردون: ${accountingMoney(dashboard["payables"]?:0.0)}")
+                        Text("ضريبة مستحقة: ${accountingMoney(dashboard["vatCollected"]?:0.0)}")
+                        Text("حقوق الملكية التقديرية: ${accountingMoney(equity)}")
                     }
                 }
             }
@@ -232,7 +234,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             }
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                            listOf("الأسبوع 1","الأسبوع 2","الأسبوع 3","الأسبوع 4").forEach{Text(it,fontSize=10.sp,color=muted)}
+                            listOf("الأسبوع 1","الأسبوع 2","الأسبوع 3","الأسبوع 4").forEach{Text(it,fontSize=10.sp,color=accountingMuted)}
                         }
                         Text("توقع نفاد المخزون",fontWeight=FontWeight.Bold,color=navy)
                         inventory.filter{(it["soldQty"] as Number).toDouble()>0.0}.forEach{p->
@@ -241,13 +243,13 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                             Text("• ${p["name"]}: متوقع يكفي ${days.toInt()} يوماً تقريباً — المتاح ${p["stockQty"]}")
                         }
                         Text("الأصناف الراكدة ورأس المال المجمّد",fontWeight=FontWeight.Bold,color=navy)
-                        Text("عدد الأصناف دون حركة بيع خلال 30 يوماً: ${stale.size} — رأس المال المجمّد بالتكلفة: ${money(frozen)}")
-                        stale.take(20).forEach{p->Text("• ${p["name"]} — مخزون ${p["stockQty"]} — ${money((p["stockQty"] as Number).toDouble()*(p["costPrice"] as Number).toDouble())}")}
+                        Text("عدد الأصناف دون حركة بيع خلال 30 يوماً: ${stale.size} — رأس المال المجمّد بالتكلفة: ${accountingMoney(frozen)}")
+                        stale.take(20).forEach{p->Text("• ${p["name"]} — مخزون ${p["stockQty"]} — ${accountingMoney((p["stockQty"] as Number).toDouble()*(p["costPrice"] as Number).toDouble())}")}
                         Text("تنبيهات إعادة الطلب: ${low.size}",fontWeight=FontWeight.Bold,color=navy)
                         low.forEach{Text("• ${it["name"]}: ${it["stockQty"]} متاح / حد التنبيه ${it["minStockAlert"]}")}
                         Text("تأخر التحصيل — عملاء بلا حركة حسابية خلال 30 يوماً",fontWeight=FontWeight.Bold,color=navy)
-                        delayed.take(20).forEach{p->Text("• ${p["name"]}: ${money((p["balance"] as Number).toDouble())}")}
-                        Text("التوصيات: قدّم إعادة طلب الأصناف التي يقل مخزونها عن حد التنبيه، وراجع الأصناف الراكدة مرتفعة التكلفة، وتواصل مع العملاء ذوي الأرصدة القديمة.",color=muted)
+                        delayed.take(20).forEach{p->Text("• ${p["name"]}: ${accountingMoney((p["balance"] as Number).toDouble())}")}
+                        Text("التوصيات: قدّم إعادة طلب الأصناف التي يقل مخزونها عن حد التنبيه، وراجع الأصناف الراكدة مرتفعة التكلفة، وتواصل مع العملاء ذوي الأرصدة القديمة.",color=accountingMuted)
                     }
                 }
             }
@@ -268,10 +270,10 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(row["reference"].toString(),fontWeight=FontWeight.Bold)
-                                Text(row["title"].toString(),fontSize=12.sp,color=muted)
-                                Text("${row["type"]} • ${row["method"]}",fontSize=11.sp,color=muted)
+                                Text(row["title"].toString(),fontSize=12.sp,color=accountingMuted)
+                                Text("${row["type"]} • ${row["method"]}",fontSize=11.sp,color=accountingMuted)
                             }
-                            Text(money((row["amount"] as? Number)?.toDouble()?:0.0),fontWeight=FontWeight.Bold)
+                            Text(accountingMoney((row["amount"] as? Number)?.toDouble()?:0.0),fontWeight=FontWeight.Bold)
                         }
                     }
                 }
@@ -293,23 +295,48 @@ private fun AccountingKpi(title:String,value:Double,modifier:Modifier) {
     Card(modifier,colors=CardDefaults.cardColors(containerColor=Color.White)) {
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Text(title,fontSize=11.sp,color=Color(0xFF66758A))
-            Text(money(value),fontWeight=FontWeight.Bold,fontSize=13.sp,color=Color(0xFF162B49))
+            Text(accountingMoney(value),fontWeight=FontWeight.Bold,fontSize=13.sp,color=Color(0xFF162B49))
         }
     }
 }
 
 @Composable
-private fun ExpenseDialog(onDismiss:()->Unit,onSave:(String,String,Double,String)->Unit) {
-    var category by remember{mutableStateOf("إيجار المحل")};var note by remember{mutableStateOf("")}
-    var amount by remember{mutableStateOf("")};var method by remember{mutableStateOf("CASH")}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("تسجيل مصروف تشغيلي")},text={
-        Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedTextField(category,{category=it},label={Text("الفئة")})
-            OutlinedTextField(note,{note=it},label={Text("البيان")})
-            OutlinedTextField(amount,{amount=it},label={Text("المبلغ")})
-            Row{FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")});FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")})}
+private fun ExpenseDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, Double, String) -> Unit
+) {
+    var category by remember { mutableStateOf("إيجار المحل") }
+    var note by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("CASH") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تسجيل مصروف تشغيلي") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(category, { category = it }, label = { Text("الفئة") })
+                OutlinedTextField(note, { note = it }, label = { Text("البيان") })
+                OutlinedTextField(amount, { amount = it }, label = { Text("المبلغ") })
+                Row {
+                    FilterChip(method == "CASH", { method = "CASH" }, label = { Text("نقدي") })
+                    FilterChip(method == "CARD", { method = "CARD" }, label = { Text("شبكة") })
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val value = amount.toDoubleOrNull()
+                if (value != null && value > 0.0 && value.isFinite() && category.isNotBlank() && note.isNotBlank()) {
+                    onSave(category, note, value, method)
+                }
+            }) { Text("حفظ المصروف") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
-    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(category,note,it,method)}?:Unit){Text("حفظ المصروف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    )
 }
 
-private fun money(value:Double)=DecimalFormat("#,##0.00").format(value)+" ر.س"
+private fun accountingMoney(value: Double): String =
+    DecimalFormat("#,##0.00").format(value) + " ر.س"
