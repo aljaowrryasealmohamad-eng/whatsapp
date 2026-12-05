@@ -171,6 +171,7 @@ internal class WindowsBusinessRepository(
             require(it.name.isNotBlank() && it.quantity.isFinite() && it.quantity > 0.0 &&
                 it.unitPrice.isFinite() && it.unitPrice >= 0.0) { "بيانات أحد الأصناف غير صحيحة" }
         }
+        val costPermission = canSeeCost()
         val now = System.currentTimeMillis()
         val invoiceId = UUID.randomUUID().toString()
         db.transaction { c ->
