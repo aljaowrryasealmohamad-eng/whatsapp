@@ -166,10 +166,11 @@ internal object WindowsPrinterManager {
         val pad = if (data.paperWidthMm == 58) 24 else 36
         val rightX = width - pad
         val contentWidth = width - pad * 2
-        val canvasHeight = 1600 + data.items.size * 48
+        val scale = width / 512f
+        val canvasHeight = 1100 + data.items.size * 36
         val image = BufferedImage(width, canvasHeight, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
-        var y = 28f
+        var y = 12f * scale
         var finalY = 1
         try {
             g.color = AwtColor.WHITE
@@ -179,8 +180,9 @@ internal object WindowsPrinterManager {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
 
-            val dashed = java.awt.BasicStroke(2f, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER, 10f, floatArrayOf(7f, 6f), 0f)
-            val solid = java.awt.BasicStroke(2f)
+            // Match the approved receipt reference: short, evenly spaced black dashes.
+            val dashed = java.awt.BasicStroke(1.5f * scale, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER, 10f, floatArrayOf(9f * scale, 8f * scale), 0f)
+            val solid = java.awt.BasicStroke(1.5f * scale)
             val dashedRule = {
                 g.stroke = dashed
                 g.drawLine(pad, y.toInt(), rightX, y.toInt())
@@ -188,57 +190,34 @@ internal object WindowsPrinterManager {
             val doubleRule = {
                 g.stroke = solid
                 g.drawLine(pad, y.toInt(), rightX, y.toInt())
-                g.drawLine(pad, y.toInt() + 5, rightX, y.toInt() + 5)
-                y += 18f
+                g.drawLine(pad, y.toInt() + (4f * scale).toInt(), rightX, y.toInt() + (4f * scale).toInt())
+                y += 10f * scale
             }
 
-            val logoFile = data.storeLogoPath.takeIf { it.isNotBlank() }?.let(::File)
-            if (logoFile?.isFile == true) {
-                val logo = ImageIO.read(logoFile)
-                if (logo != null) {
-                    val logoHeight = if (data.paperWidthMm == 58) 96 else 124
-                    val logoWidth = (logo.width.toFloat() * logoHeight / logo.height).toInt().coerceAtLeast(1)
-                    g.drawImage(logo, (width - logoWidth) / 2, y.toInt(), logoWidth, logoHeight, null)
-                    y += logoHeight + 30f
-                    logo.flush()
-                } else {
-                    y = 48f
-                }
-            } else {
-                y = 48f
-            }
+            // Header: store name, timestamp, then the invoice title framed by dashed rules.
+            drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(), contentWidth, 18f * scale, true, Align.CENTER)
+            y += 20f * scale
+            val date = SimpleDateFormat("hh:mma yyyy/MM/dd", Locale.US).format(Date(data.createdAt))
+            drawWrapped(g, date, pad, y.toInt(), contentWidth, 14f * scale, true, Align.CENTER)
+            y += 7f * scale
 
-            drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
-            y += 28f
-            if (data.storeAddress.isNotBlank()) drawWrapped(g, data.storeAddress, pad, y.toInt(), contentWidth, 20f, false, Align.CENTER)
-            y += 22f
-            if (data.storePhone.isNotBlank()) drawWrapped(g, "هاتف المتجر: ${data.storePhone}", pad, y.toInt(), contentWidth, 21f, false, Align.CENTER)
-            y += 22f
-            val date = SimpleDateFormat("yyyy/MM/dd hh:mma", Locale.US).format(Date(data.createdAt))
-            drawWrapped(g, date, pad, y.toInt(), contentWidth, 19f, false, Align.CENTER)
-            y += 22f
-
-            y += 10f
             dashedRule()
-            y += 10f
-            y += drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
-            y += 10f
+            y += 7f * scale
+            drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 18f * scale, true, Align.CENTER)
+            y += 21f * scale
             dashedRule()
-            y += 10f
+            y += 7f * scale
 
-            drawWrapped(g, "العميل: ${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
-            y += 24f
+            // Customer block follows the reference order and right alignment.
             val customerPhone = data.customerPhone?.takeIf { it.isNotBlank() } ?: "—"
-            drawWrapped(g, "الجوال: $customerPhone", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
-            y += 24f
-            drawWrapped(g, "النقطة: ${data.pointCode}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
-            y += 24f
-            drawWrapped(g, "طريقة الدفع: ${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
-            y += 24f
-
-            y += 10f
-            dashedRule()
-            y += 10f
+            drawWrapped(g, "العميل: ${data.customerName}", pad, y.toInt(), contentWidth, 13f * scale, true, Align.RIGHT)
+            y += 13f * scale
+            drawWrapped(g, "الجوال: $customerPhone", pad, y.toInt(), contentWidth, 13f * scale, true, Align.RIGHT)
+            y += 13f * scale
+            drawWrapped(g, "النقطة الرئيسية: ${data.pointCode}", pad, y.toInt(), contentWidth, 13f * scale, true, Align.RIGHT)
+            y += 13f * scale
+            drawWrapped(g, "طريقة الدفع: ${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 13f * scale, true, Align.RIGHT)
+            y += 7f * scale
 
             val nameW = (contentWidth * 0.42f).toInt()
             val qtyW = (contentWidth * 0.14f).toInt()
@@ -251,7 +230,8 @@ internal object WindowsPrinterManager {
                 Triple(pad, totalW, Align.LEFT)
             )
             fun drawTableRow(values: List<String>) {
-                val layouts = values.map { textLayout(it.ifBlank { " " }, Font("Tahoma", Font.BOLD, 16), g) }
+                val font = Font("Tahoma", Font.BOLD, (14f * scale).toInt().coerceAtLeast(1))
+                val layouts = values.map { textLayout(it.ifBlank { " " }, font, g) }
                 val maxAscent = layouts.maxOfOrNull { it.ascent } ?: 0f
                 val maxDescent = layouts.maxOfOrNull { it.descent + it.leading } ?: 0f
                 val baseline = y + maxAscent
@@ -264,36 +244,37 @@ internal object WindowsPrinterManager {
                     }.coerceAtLeast(left.toFloat())
                     layout.draw(g, drawX, baseline)
                 }
-                y += maxAscent + maxDescent + 10f
+                y += maxAscent + maxDescent + 3f * scale
             }
 
+            // One separator above the header, one below it, and no rules between item rows.
             dashedRule()
-            y += 10f
+            y += 5f * scale
             drawTableRow(listOf("الصنف", "الكمية", "السعر", "المجموع"))
             dashedRule()
-            y += 10f
-
+            y += 5f * scale
             data.items.forEach { item ->
                 drawTableRow(listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal)))
             }
             dashedRule()
-            y += 12f
+            y += 7f * scale
 
             doubleRule()
-            y += drawAmount(g, "الخصم", data.discount, pad, rightX, y.toInt(), false)
-            y += drawAmount(g, "المجموع الفرعي", data.subtotal, pad, rightX, y.toInt(), false)
+            y += drawAmount(g, "الخصم", data.discount, pad, rightX, y.toInt(), false, scale)
+            y += drawAmount(g, "المجموع الفرعي", data.subtotal, pad, rightX, y.toInt(), false, scale)
+            doubleRule()
             if (data.taxEnabled) {
-                y += drawAmount(g, "قبل الضريبة", data.beforeTax, pad, rightX, y.toInt(), false)
-                y += drawAmount(g, "ضريبة القيمة المضافة (${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y.toInt(), false)
+                y += drawAmount(g, "قبل الضريبة", data.beforeTax, pad, rightX, y.toInt(), false, scale)
+                y += drawAmount(g, "ضريبة القيمة المضافة (${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y.toInt(), false, scale)
+                doubleRule()
             }
+            y += drawAmount(g, "الإجمالي", data.total, pad, rightX, y.toInt(), true, scale)
             doubleRule()
-            y += drawAmount(g, "الإجمالي", data.total, pad, rightX, y.toInt(), true) + 7
-            doubleRule()
-            y += 4f
+            y += 4f * scale
 
             if (data.qrPayload.isNotBlank()) {
-                val qrSize = 190
-                val qrTop = y + 14f
+                val qrSize = (width * 0.33f).toInt().coerceAtLeast(1)
+                val qrTop = y + 8f * scale
                 val qr = QRCodeWriter().encode(
                     data.qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize,
                     mapOf(EncodeHintType.MARGIN to 1)
@@ -302,20 +283,20 @@ internal object WindowsPrinterManager {
                 for (row in 0 until qr.height) for (col in 0 until qr.width) {
                     if (qr[col, row]) g.fillRect(left + col, qrTop.toInt() + row, 1, 1)
                 }
-                y = qrTop + qrSize + 36f
+                y = qrTop + qrSize + 22f * scale
             }
 
-            val thanksLayout = textLayout("شكراً لزيارتكم", Font("Tahoma", Font.BOLD, 23), g)
+            val thanksLayout = textLayout("شكراً لزيارتكم", Font("Tahoma", Font.BOLD, (17f * scale).toInt().coerceAtLeast(1)), g)
             val thanksBaseline = y + thanksLayout.ascent
             thanksLayout.draw(g, ((width - thanksLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), thanksBaseline)
-            y = thanksBaseline + thanksLayout.descent + thanksLayout.leading + 8f
+            y = thanksBaseline + thanksLayout.descent + thanksLayout.leading + 7f * scale
             if (data.footerText.isNotBlank()) {
-                val footerLayout = textLayout(data.footerText, Font("Tahoma", Font.PLAIN, 19), g)
+                val footerLayout = textLayout(data.footerText, Font("Tahoma", Font.PLAIN, (14f * scale).toInt().coerceAtLeast(1)), g)
                 val footerBaseline = y + footerLayout.ascent
                 footerLayout.draw(g, ((width - footerLayout.advance) / 2f).coerceAtLeast(pad.toFloat()), footerBaseline)
-                y = footerBaseline + footerLayout.descent + footerLayout.leading + 8f
+                y = footerBaseline + footerLayout.descent + footerLayout.leading + 7f * scale
             }
-            finalY = (y + 28f).toInt()
+            finalY = (y + 18f * scale).toInt()
         } finally {
             g.dispose()
         }
@@ -359,16 +340,16 @@ internal object WindowsPrinterManager {
     }
 
     private fun drawAmount(
-        g: java.awt.Graphics2D, label: String, value: Double, leftX: Int, rightX: Int, top: Int, bold: Boolean
+        g: java.awt.Graphics2D, label: String, value: Double, leftX: Int, rightX: Int, top: Int, bold: Boolean, scale: Float
     ): Int {
-        val font = Font("Tahoma", if (bold) Font.BOLD else Font.PLAIN, if (bold) 23 else 18)
-        val amountFont = Font("Arial", if (bold) Font.BOLD else Font.PLAIN, if (bold) 20 else 16)
+        val font = Font("Tahoma", if (bold) Font.BOLD else Font.PLAIN, ((if (bold) 18f else 14f) * scale).toInt().coerceAtLeast(1))
+        val amountFont = Font("Arial", if (bold) Font.BOLD else Font.PLAIN, ((if (bold) 16f else 13f) * scale).toInt().coerceAtLeast(1))
         val labelLayout = textLayout(label, font, g)
         val amountLayout = textLayout(money(value) + " ر.س", amountFont, g)
         val baseline = top + max(labelLayout.ascent, amountLayout.ascent)
         labelLayout.draw(g, rightX - labelLayout.advance, baseline)
         amountLayout.draw(g, leftX.toFloat(), baseline)
-        return ceil(max(labelLayout.descent + labelLayout.ascent, amountLayout.descent + amountLayout.ascent).toDouble()).toInt() + 5
+        return ceil(max(labelLayout.descent + labelLayout.ascent, amountLayout.descent + amountLayout.ascent).toDouble()).toInt() + (4f * scale).toInt()
     }
 
     private fun textLayout(text: String, font: Font, g: java.awt.Graphics2D): TextLayout {
