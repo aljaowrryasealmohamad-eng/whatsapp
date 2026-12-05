@@ -181,8 +181,8 @@ internal object WindowsPrinterManager {
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
 
             // Match the approved receipt reference: short, evenly spaced black dashes.
-            val dashed = java.awt.BasicStroke(1.5f * scale, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER, 10f, floatArrayOf(9f * scale, 8f * scale), 0f)
-            val solid = java.awt.BasicStroke(1.5f * scale)
+            val dashed = java.awt.BasicStroke(2.2f * scale, java.awt.BasicStroke.CAP_BUTT, java.awt.BasicStroke.JOIN_MITER, 10f, floatArrayOf(10f * scale, 7f * scale), 0f)
+            val solid = java.awt.BasicStroke(1.8f * scale)
             val dashedRule = {
                 g.stroke = dashed
                 g.drawLine(pad, y.toInt(), rightX, y.toInt())
@@ -194,12 +194,52 @@ internal object WindowsPrinterManager {
                 y += 10f * scale
             }
 
-            // Header: store name, timestamp, then the invoice title framed by dashed rules.
-            drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(), contentWidth, 18f * scale, true, Align.CENTER)
-            y += 20f * scale
+            // Optional store identity: draw only configured assets and fields; absent values add no blank gaps.
+            if (data.storeLogoPath.isNotBlank()) {
+                val logoFile = File(data.storeLogoPath)
+                if (logoFile.isFile) {
+                    runCatching { ImageIO.read(logoFile) }.getOrNull()?.let { logo ->
+                        try {
+                            val maxLogoWidth = contentWidth * 0.72f
+                            val maxLogoHeight = 88f * scale
+                            val factor = min(maxLogoWidth / logo.width.toFloat(), maxLogoHeight / logo.height.toFloat())
+                            if (factor > 0f && factor.isFinite()) {
+                                val logoWidth = (logo.width * factor).toInt().coerceAtLeast(1)
+                                val logoHeight = (logo.height * factor).toInt().coerceAtLeast(1)
+                                val logoX = (width - logoWidth) / 2
+                                g.drawImage(logo, logoX, y.toInt(), logoWidth, logoHeight, null)
+                                y += logoHeight + 9f * scale
+                            }
+                        } finally {
+                            logo.flush()
+                        }
+                    }
+                }
+            }
+
+            // Header: store name, optional address/phone, timestamp, then invoice title.
+            val storeNameHeight = drawWrapped(
+                g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(),
+                contentWidth, 18f * scale, true, Align.CENTER
+            )
+            y += storeNameHeight + 5f * scale
+            if (data.storeAddress.isNotBlank()) {
+                val addressHeight = drawWrapped(
+                    g, data.storeAddress, pad, y.toInt(), contentWidth,
+                    13f * scale, false, Align.CENTER
+                )
+                y += addressHeight + 3f * scale
+            }
+            if (data.storePhone.isNotBlank()) {
+                val phoneHeight = drawWrapped(
+                    g, data.storePhone, pad, y.toInt(), contentWidth,
+                    13f * scale, false, Align.CENTER
+                )
+                y += phoneHeight + 3f * scale
+            }
             val date = SimpleDateFormat("hh:mma yyyy/MM/dd", Locale.US).format(Date(data.createdAt))
-            drawWrapped(g, date, pad, y.toInt(), contentWidth, 14f * scale, true, Align.CENTER)
-            y += 7f * scale
+            val dateHeight = drawWrapped(g, date, pad, y.toInt(), contentWidth, 14f * scale, true, Align.CENTER)
+            y += dateHeight + 7f * scale
 
             dashedRule()
             y += 7f * scale
