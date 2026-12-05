@@ -68,7 +68,7 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
         }
     }
 
-    fun importFrom(source: Path) = lock.withLock {
+    fun importFrom(source: Path): Unit = lock.withLock {
         require(Files.isRegularFile(source)) { "ملف قاعدة البيانات غير موجود" }
         validateDatabase(source, requireIdentity = true)
         connection.createStatement().use { it.execute("PRAGMA wal_checkpoint(FULL)") }
@@ -326,6 +326,19 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
         private fun validateDatabase(path: Path, requireIdentity: Boolean) {
             DriverManager.getConnection("jdbc:sqlite:${path.toAbsolutePath()}").use { conn ->
                 validateConnection(conn, requireIdentity)
+                validateRole(conn)
+            }
+        }
+
+        private fun validateRole(conn: Connection) {
+            val isMain = conn.createStatement().use { st ->
+                st.executeQuery("SELECT isMainPoint FROM LocalSettingsEntity WHERE id=1").use { rs ->
+                    require(rs.next()) { "LocalSettingsEntity row 1 is missing" }
+                    rs.getInt(1) == 1
+                }
+            }
+            require(isMain != RoleConfig.IS_BRANCH_APP) {
+                "قاعدة البيانات تخص دوراً مختلفاً عن نسخة Windows الحالية"
             }
         }
 
