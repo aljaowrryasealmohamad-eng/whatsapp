@@ -307,7 +307,7 @@ internal fun CustomersScreen(business: WindowsBusinessRepository, onStatus: (Str
                             }
                         }
                         TextButton(onClick = {
-                            runCatching { business.createCustomerStatementPdf(c["customerId"].toString()) }
+                            runCatching { business.createCustomerStatementPdf(c["customerId"].toString(),ledgerFilter) }
                                 .onSuccess { onStatus("تم حفظ كشف الحساب A4: ${it.absolutePath}") }
                                 .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف الحساب") }
                         }) { Text("تصدير كشف الحساب A4 PDF") }
@@ -356,6 +356,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     var showPurchaseDialog by remember { mutableStateOf(false) }
     var editingPurchase by remember { mutableStateOf<Map<String,Any?>?>(null) }
     var paymentSupplier by remember { mutableStateOf<Map<String,Any?>?>(null) }
+    var statementSupplier by remember { mutableStateOf<Map<String,Any?>?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(tab == "المخزون والأصناف", { tab = "المخزون والأصناف" }, label = { Text("المخزون والأصناف") })
@@ -397,11 +398,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                         Text("الرصيد المستحق: ${businessMoney((s["balanceOwed"] as Number).toDouble())}", color = muted)
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick={ paymentSupplier=s }) { Text("سند صرف") }
-                            TextButton(onClick={
-                                runCatching { business.createSupplierStatementPdf(s["supplierId"].toString()) }
-                                    .onSuccess { onStatus("تم حفظ كشف المورد A4: ${it.absolutePath}") }
-                                    .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف المورد") }
-                            }) { Text("كشف حساب PDF") }
+                            TextButton(onClick={ statementSupplier=s }) { Text("كشف حساب PDF") }
                         }
                     }
                 }
@@ -438,6 +435,15 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                 .onFailure { onStatus(it.message ?: "تعذر حفظ المورد") }
         }
     )
+    statementSupplier?.let { supplier -> SupplierStatementDialog(
+        supplierName=supplier["name"].toString(),
+        onDismiss={statementSupplier=null},
+        onExport={filter->
+            runCatching { business.createSupplierStatementPdf(supplier["supplierId"].toString(),filter) }
+                .onSuccess { statementSupplier=null; onStatus("تم حفظ كشف المورد A4: ${it.absolutePath}") }
+                .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف المورد") }
+        }
+    ) }
     paymentSupplier?.let { supplier -> SupplierPaymentDialog(
         supplierName=supplier["name"].toString(),
         onDismiss={paymentSupplier=null},
@@ -531,6 +537,19 @@ private fun ProductEditorDialog(
         val p=price.toDoubleOrNull();val c=cost.toDoubleOrNull()?:0.0;val q=stock.toIntOrNull();val m=min.toIntOrNull()
         if(name.isNotBlank()&&p!=null&&p.isFinite()&&q!=null&&m!=null)onSave(initialProduct?.get("productId")?.toString(),name,barcode.ifBlank{null},p,c,q,m)
     }){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
+}
+
+@Composable
+private fun SupplierStatementDialog(supplierName:String,onDismiss:()->Unit,onExport:(String)->Unit) {
+    var filter by remember { mutableStateOf("ALL") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("كشف حساب المورد — $supplierName")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("تصفية حركة المورد حسب طريقة الدفع")
+            listOf("ALL" to "الكل","CREDIT" to "الآجل فقط","CARD" to "الشبكة فقط","CASH" to "النقد فقط").forEach{(code,label)->
+                FilterChip(filter==code,{filter=code},label={Text(label)})
+            }
+        }
+    },confirmButton={Button(onClick={onExport(filter)}){Text("تصدير A4 PDF")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
 @Composable
