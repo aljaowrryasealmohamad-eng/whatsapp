@@ -47,7 +47,7 @@ jobs:
           # RoomOpenHelper receives the current identity hash before the legacy hash.
           $roomHash = $hashMatches[0].Groups[1].Value
           "ROOM_SCHEMA_IDENTITY_HASH=$roomHash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Write-Host "Extracted Room identity hash: $($match.Groups[1].Value)"
+          Write-Host "Extracted Room identity hash: $roomHash"
 
       - name: Run Windows channel compatibility tests
         shell: pwsh
