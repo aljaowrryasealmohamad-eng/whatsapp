@@ -34,8 +34,8 @@ val generateRoleConfig by tasks.registering {
             internal object RoleConfig {
                 const val APP_ROLE: String = "$appRole"
                 const val ROOM_SCHEMA_IDENTITY_HASH: String = "$roomSchemaIdentityHash"
-                const val IS_BRANCH_APP: Boolean = APP_ROLE == "branchPos"
-                const val APP_NAME: String = if (IS_BRANCH_APP) "فرع أرجوان الخير" else "أرجوان الخير"
+                val IS_BRANCH_APP: Boolean = APP_ROLE == "branchPos"
+                val APP_NAME: String = if (IS_BRANCH_APP) "فرع أرجوان الخير" else "أرجوان الخير"
             }
             """.trimIndent()
         )
