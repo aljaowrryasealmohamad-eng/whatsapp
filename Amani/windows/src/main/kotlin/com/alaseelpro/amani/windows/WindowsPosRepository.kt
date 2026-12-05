@@ -120,6 +120,21 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             it.setString(1, pointCode)
         }.singleOrNull()
 
+    fun branches(): List<Map<String, Any?>> =
+        database.queryRows("SELECT * FROM branches WHERE isActive=1 ORDER BY pointCode")
+
+    fun setBranchPurchasesPermission(pointCode: String, allowed: Boolean) {
+        database.transaction { connection ->
+            connection.prepareStatement(
+                "UPDATE branches SET allowPurchases=? WHERE pointCode=? AND isActive=1"
+            ).use { ps ->
+                ps.setInt(1, if (allowed) 1 else 0)
+                ps.setString(2, pointCode)
+                check(ps.executeUpdate() == 1) { "الفرع غير موجود أو غير نشط" }
+            }
+        }
+    }
+
     fun updateBranchLastSync(pointCode: String) {
         database.transaction { connection ->
             connection.prepareStatement("UPDATE branches SET lastSyncAt=? WHERE pointCode=?").use { ps ->
