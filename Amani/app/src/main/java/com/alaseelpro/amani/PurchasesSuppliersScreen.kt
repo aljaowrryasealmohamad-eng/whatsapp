@@ -16,7 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Edit\nimport androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.Icon
@@ -57,7 +57,7 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
     var selectedForPayment by remember { mutableStateOf<SupplierEntity?>(null) }
     var selectedForStatement by remember { mutableStateOf<SupplierEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
-    var previewInvoiceImagePath by remember { mutableStateOf<String?>(null) }
+    var previewInvoiceImagePath by remember { mutableStateOf<String?>(null) }\n    var previewPdf by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
     val owed = suppliers.sumOf { it.balanceOwed }
     val totalPurchases = purchases.sumOf { it.purchase.total }
@@ -109,6 +109,21 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(relation.purchase.purchaseNumber + " — " + relation.purchase.supplierName,
                                     modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                IconButton(onClick = {
+                                    runCatching {
+                                        ArchiveRecordPdfHelper.create(context, "فاتورة مشتريات", relation.purchase.purchaseNumber,
+                                            relation.purchase.invoiceDate,
+                                            listOf("المورد: ${relation.purchase.supplierName}",
+                                                "مرجع المورد: ${relation.purchase.supplierInvoiceRef}",
+                                                "طريقة الدفع: ${paymentLabel(relation.purchase.paymentMethod)}",
+                                                "الخصم: ${fmt(relation.purchase.discount)}") +
+                                                relation.items.map { "الصنف: ${it.itemName} | الكمية: ${it.quantity} | التكلفة: ${fmt(it.unitCost)} | الإجمالي: ${fmt(it.lineTotal)}" },
+                                            relation.purchase.total, relation.purchase.invoiceImagePath)
+                                    }.onSuccess { previewPdf = it }
+                                        .onFailure { feedback = it.localizedMessage ?: "تعذرت معاينة الفاتورة" }
+                                }) {
+                                    Icon(Icons.Default.Visibility, contentDescription = "معاينة فاتورة المشتريات")
+                                }
                                 IconButton(onClick = { selectedForEdit = relation }) {
                                     Icon(Icons.Default.Edit, contentDescription = "تعديل فاتورة المشتريات")
                                 }
@@ -134,7 +149,7 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
         feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
     }
 
-    previewInvoiceImagePath?.let { imagePath ->
+    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }\n\n    previewInvoiceImagePath?.let { imagePath ->
         val imageFile = remember(imagePath) { File(context.filesDir, imagePath) }
         val bitmap = remember(imagePath) { BitmapFactory.decodeFile(imageFile.absolutePath) }
         AlertDialog(onDismissRequest = { previewInvoiceImagePath = null }, title = { Text("صورة فاتورة المورد") },
