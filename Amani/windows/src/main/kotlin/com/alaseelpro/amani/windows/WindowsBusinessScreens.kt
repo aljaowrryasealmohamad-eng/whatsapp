@@ -492,7 +492,7 @@ private fun ReceiptDialog(customerName: String,onDismiss:()->Unit,onSave:(Double
             }
             OutlinedTextField(note,{note=it},label={Text("ملاحظات")})
         }
-    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note) } ?: Unit){Text("تسجيل السند")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note) } ?: Unit){Text("تسجيل السند")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
 @Composable
@@ -512,7 +512,7 @@ private fun ProductEditorDialog(canSeeCost:Boolean,onDismiss:()->Unit,onSave:(St
     },confirmButton={Button(onClick={
         val p=price.toDoubleOrNull();val c=cost.toDoubleOrNull()?:0.0;val q=stock.toIntOrNull();val m=min.toIntOrNull()
         if(name.isNotBlank()&&p!=null&&q!=null&&m!=null)onSave(name,barcode.ifBlank{null},p,c,q,m)
-    }){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    }){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
 @Composable
@@ -530,7 +530,7 @@ private fun SupplierPaymentDialog(supplierName:String,onDismiss:()->Unit,onSave:
             }
             OutlinedTextField(note,{note=it},label={Text("ملاحظات")})
         }
-    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note)}?:Unit){Text("تسجيل سند الصرف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note)}?:Unit){Text("تسجيل سند الصرف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
 @Composable
@@ -542,7 +542,7 @@ private fun SupplierEditorDialog(onDismiss:()->Unit,onSave:(String,String,String
             OutlinedTextField(phone,{phone=it},label={Text("الجوال")})
             OutlinedTextField(notes,{notes=it},label={Text("ملاحظات")})
         }
-    },confirmButton={Button(onClick={if(name.isNotBlank())onSave(name,phone,notes)}){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    },confirmButton={Button(onClick={if(name.isNotBlank())onSave(name,phone,notes)}){Text("حفظ")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
 
 @Composable
@@ -624,5 +624,5 @@ private fun PurchaseEditorDialog(
         val d=discount.toDoubleOrNull()
         val date=runCatching{java.time.LocalDate.parse(dateText).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()}.getOrNull()
         if(supplierId.isNotBlank()&&lines.isNotEmpty()&&d!=null&&d>=0&&date!=null)onSave(initialPurchase?.get("purchaseUuid")?.toString(),supplierId,invoiceRef,method,d,lines.toList(),date,image)
-    }){Text(if(initialPurchase==null)"حفظ فاتورة المشتريات" else "حفظ التعديلات")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+    }){Text(if(initialPurchase==null)"حفظ فاتورة المشتريات" else "حفظ التعديلات")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")})})
 }
