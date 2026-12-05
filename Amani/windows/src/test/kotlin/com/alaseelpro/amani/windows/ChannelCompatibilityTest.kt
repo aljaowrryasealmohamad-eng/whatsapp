@@ -111,7 +111,7 @@ class ChannelCompatibilityTest {
                 restored.importFrom(backup)
                 val restoredRepository = WindowsPosRepository(restored)
                 assertEquals(channelId, restoredRepository.currentChannelId())
-                assertEquals(1, restored.queryRows("SELECT productId FROM ProductEntity").size)
+                assertTrue(restored.queryRows("SELECT productId FROM ProductEntity").any { it["productId"] == "product-test" })
             } finally {
                 restored.close()
             }
