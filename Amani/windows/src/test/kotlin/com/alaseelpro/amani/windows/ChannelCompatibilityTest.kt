@@ -85,7 +85,10 @@ class ChannelCompatibilityTest {
             val deniedSnapshot = com.google.gson.JsonParser.parseString(
                 deniedPackets.single().payloadJson
             ).asJsonObject
-            assertEquals(0.0, deniedSnapshot.getAsJsonArray("products")[0].asJsonObject.get("costPrice").asDouble)
+            val hiddenProduct = deniedSnapshot.getAsJsonArray("products").first {
+                it.asJsonObject.get("productId").asString == "product-test"
+            }.asJsonObject
+            assertEquals(0.0, hiddenProduct.get("costPrice").asDouble)
             assertEquals(0, deniedSnapshot.getAsJsonArray("suppliers").size())
             assertTrue(deniedManager.confirmReceived(deniedIds))
 
@@ -95,7 +98,10 @@ class ChannelCompatibilityTest {
             val allowedSnapshot = com.google.gson.JsonParser.parseString(
                 allowedPackets.single().payloadJson
             ).asJsonObject
-            assertEquals(12.5, allowedSnapshot.getAsJsonArray("products")[0].asJsonObject.get("costPrice").asDouble)
+            val allowedProduct = allowedSnapshot.getAsJsonArray("products").first {
+                it.asJsonObject.get("productId").asString == "product-test"
+            }.asJsonObject
+            assertEquals(12.5, allowedProduct.get("costPrice").asDouble)
             assertEquals(1, allowedSnapshot.getAsJsonArray("suppliers").size())
 
             val backup = temp.resolve("exported-room-v16.db")
