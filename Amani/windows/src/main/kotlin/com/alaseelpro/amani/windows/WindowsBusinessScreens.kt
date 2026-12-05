@@ -81,6 +81,7 @@ internal fun ManualPosScreen(
     var payment by remember { mutableStateOf("CASH") }
     var allowCreditOverride by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var lastInvoiceId by remember { mutableStateOf<String?>(null) }
     var showCustomerDialog by remember { mutableStateOf(false) }
     val cart = remember { mutableStateListOf<WindowsSaleLine>() }
     val chosen = customers.firstOrNull { it["customerId"]?.toString() == selectedCustomer }
@@ -96,6 +97,17 @@ internal fun ManualPosScreen(
     val overLimit = payment == "CREDIT" && limit > 0 && projected > limit + 0.000001
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        lastInvoiceId?.let { invoiceId ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF1FA)), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("الفاتورة محفوظة — $invoiceId", fontWeight = FontWeight.Bold, color = navy)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { runCatching { business.printInvoiceThermal(invoiceId) }.onSuccess { onStatus("تم إرسال الإيصال للطابعة") }.onFailure { onStatus(it.message ?: "فشلت الطباعة") } }) { Text("طباعة حرارية") }
+                        Button(onClick = { runCatching { business.createInvoicePdf(invoiceId) }.onSuccess { onStatus("تم حفظ PDF: ${it.absolutePath}") }.onFailure { onStatus(it.message ?: "تعذر إنشاء PDF") } }) { Text("حفظ PDF") }
+                    }
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("العميل — إلزامي لكل فاتورة", fontWeight = FontWeight.Bold, color = navy)
@@ -206,6 +218,7 @@ internal fun ManualPosScreen(
                             require(discountValue >= 0) { "الخصم غير صحيح أو يتجاوز المجموع" }
                             business.saveInvoice(selectedCustomer, cart.toList(), discountValue, payment, allowCreditOverride)
                         }.onSuccess {
+                            lastInvoiceId = it
                             cart.clear(); discount = "0"; allowCreditOverride = false; revision++
                             onStatus("تم حفظ الفاتورة بنجاح — $it")
                         }.onFailure { onStatus(it.message ?: "تعذر حفظ الفاتورة") }
