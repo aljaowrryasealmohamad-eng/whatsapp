@@ -174,8 +174,9 @@ internal class WindowsBusinessRepository(
             require(subtotal.isFinite() && discount <= subtotal + 0.000001) { "الخصم يجب ألا يتجاوز المجموع الفرعي" }
             val taxRate = if (settings.int("isTaxEnabled") == 1) settings.num("taxRate").coerceIn(0.0, 100.0) else 0.0
             val taxBase = (subtotal - discount).coerceAtLeast(0.0)
-            val taxAmount = round(taxBase * taxRate) / 100.0
-            val total = taxBase + taxAmount
+            val taxExtras = WindowsExtendedSettings.read(role)
+            val taxAmount = if (taxExtras.isPriceTaxInclusive && taxRate > 0.0) round(taxBase * taxRate / (100.0 + taxRate) * 100.0) / 100.0 else round(taxBase * taxRate) / 100.0
+            val total = if (taxExtras.isPriceTaxInclusive) taxBase else taxBase + taxAmount
             val delta = if (paymentMethod == "CREDIT") total else 0.0
             val balance = customer.num("balance")
             val projected = balance + delta
@@ -471,7 +472,8 @@ internal class WindowsBusinessRepository(
     fun saveIdentityAndTax(
         storeName: String, departmentName: String, storeAddress: String, storePhone: String,
         storeEmail: String, storeWebsite: String, storeLogoPath: String, isTaxEnabled: Boolean,
-        taxRatePercent: Double, footerText: String, showQr: Boolean
+        taxRatePercent: Double, footerText: String, showQr: Boolean,
+        isPriceTaxInclusive: Boolean = false, sellerVatNumber: String = ""
     ) {
         require(!isBranch) { "تعديل هوية المنشأة والضريبة من الرئيسي فقط" }
         require(taxRatePercent.isFinite() && taxRatePercent in 0.0..100.0) { "نسبة الضريبة يجب أن تكون بين 0 و100" }
@@ -486,7 +488,10 @@ internal class WindowsBusinessRepository(
                 ps.setString(10,footerText); ps.setInt(11,if(showQr)1 else 0); check(ps.executeUpdate()==1)
             }
         }
+        WindowsExtendedSettings.write(WindowsTaxExtras(isPriceTaxInclusive, sellerVatNumber.trim()), role)
     }
+
+    fun taxExtras(): WindowsTaxExtras = WindowsExtendedSettings.read(role)
 
     fun accountingTotals(from: Long, untilExclusive: Long): Map<String, Double> {
         require(!isBranch) { "المحاسبة متاحة في الرئيسي فقط" }
