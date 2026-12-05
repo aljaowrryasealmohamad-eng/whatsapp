@@ -165,7 +165,7 @@ class WindowsVisualIntegrationTest {
                     customerPhone = invoice.string("customerPhone").takeIf { it.isNotBlank() },
                     pointCode = invoice.string("pointCode"),
                     paymentMethod = invoice.string("paymentMethod"),
-                    createdAt = invoice.long("createdAt"),
+                    createdAt = (invoice["createdAt"] as Number).toLong(),
                     items = invoiceItems,
                     discount = invoiceDiscount,
                     subtotal = invoiceSubtotal,
