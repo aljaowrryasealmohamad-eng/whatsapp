@@ -36,7 +36,7 @@ import java.util.Date
 import java.util.Locale
 
 private data class AccountingArchiveRow(val type: String, val reference: String, val title: String,
-    val method: String, val amount: Double, val date: Long, val reportRef: String? = null, val details: List<String> = emptyList(), val attachmentPath: String? = null, val invoiceEntity: InvoiceEntity? = null, val invoiceItems: List<InvoiceItemEntity> = emptyList())
+    val method: String, val amount: Double, val date: Long, val reportRef: String? = null, val details: List<String> = emptyList(), val attachmentPath: String? = null, val invoiceEntity: InvoiceEntity? = null, val invoiceItems: List<InvoiceItemEntity> = emptyList(), val reportEntity: IssuedReportEntity? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -191,7 +191,14 @@ fun AccountingScreen() {
                 { row ->
                     if (row.type == "REPORT" && row.reportRef != null) {
                         val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + row.reportRef + ".pdf")
-                        if (pdf.exists()) previewPdf = pdf else message = "ملف التقرير غير موجود"
+                        if (pdf.exists()) previewPdf = pdf
+                        else row.reportEntity?.let { report ->
+                            scope.launch {
+                                runCatching { AccountingReportPdfHelper.save(context, dao, report.reportType, report.dateFromMs,
+                                    report.dateToMs, report.branchFilter, previewOnly = true) }
+                                    .onSuccess { previewPdf = it }.onFailure { message = it.localizedMessage ?: "تعذرت إعادة إنشاء التقرير" }
+                            }
+                        } ?: run { message = "تعذر العثور على بيانات التقرير لإعادة إنشائه" }
                     } else if (row.type == "SALES" && row.invoiceEntity != null) {
                         val currentSettings = settings
                         if (currentSettings == null) message = "إعدادات المتجر غير جاهزة"
