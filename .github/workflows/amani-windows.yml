@@ -97,6 +97,24 @@ jobs:
           if (-not $exe) { throw "BranchPos EXE was not produced." }
           Copy-Item $exe.FullName "Amani/windows/dist/ArjwanAlkhair-BranchPos.exe" -Force
 
+      - name: Print jpackage diagnostics on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $logDir = "Amani/windows/build/compose/logs/packageExe"
+          if (Test-Path $logDir) {
+            Get-ChildItem $logDir -Filter "*-err.txt" | ForEach-Object {
+              Write-Host "===== $($_.Name) ====="
+              Get-Content $_.FullName
+            }
+            Get-ChildItem $logDir -Filter "*-out.txt" | ForEach-Object {
+              Write-Host "===== $($_.Name) ====="
+              Get-Content $_.FullName
+            }
+          } else {
+            Write-Host "No jpackage diagnostic directory found."
+          }
+
       - name: Upload both Windows installers
         uses: actions/upload-artifact@v4
         with:
