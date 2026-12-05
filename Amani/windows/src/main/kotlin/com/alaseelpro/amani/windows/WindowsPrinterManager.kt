@@ -168,7 +168,7 @@ internal object WindowsPrinterManager {
         val contentWidth = width - pad * 2
         val image = BufferedImage(width, 6000, BufferedImage.TYPE_BYTE_BINARY)
         val g = image.createGraphics()
-        var y = 22
+        var y = 28
         try {
             g.color = AwtColor.WHITE
             g.fillRect(0, 0, width, image.height)
@@ -241,7 +241,7 @@ internal object WindowsPrinterManager {
             y += 30
             g.stroke = dashed
             g.drawLine(pad, y, rightX, y)
-            y += 8
+            y += 18
             data.items.forEach { item ->
                 val values = listOf(item.name, number(item.quantity), money(item.unitPrice), money(item.lineTotal))
                 var rowHeight = 0
@@ -249,7 +249,7 @@ internal object WindowsPrinterManager {
                     val (left, cellWidth, align) = columns[i]
                     rowHeight = max(rowHeight, drawWrapped(g, value, left, y, cellWidth, 16f, true, align))
                 }
-                y += max(28, rowHeight + 8)
+                y += 26
             }
             g.stroke = dashed
             g.drawLine(pad, y, rightX, y)
@@ -267,25 +267,27 @@ internal object WindowsPrinterManager {
             y += 4
 
             if (data.qrPayload.isNotBlank()) {
+                val qrSize = 190
+                val qrY = y + 12
                 val qr = QRCodeWriter().encode(
-                    data.qrPayload, BarcodeFormat.QR_CODE, 190, 190,
+                    data.qrPayload, BarcodeFormat.QR_CODE, qrSize, qrSize,
                     mapOf(EncodeHintType.MARGIN to 1)
                 )
-                val left = (width - 190) / 2
+                val left = (width - qrSize) / 2
                 for (row in 0 until qr.height) for (col in 0 until qr.width) {
-                    if (qr[col, row]) g.fillRect(left + col, y + row, 1, 1)
+                    if (qr[col, row]) g.fillRect(left + col, qrY + row, 1, 1)
                 }
-                y += 202
+                y = qrY + qrSize + 28
             }
             y += drawWrapped(g, "شكراً لزيارتكم", pad, y, contentWidth, 23f, true, Align.CENTER) + 5
             if (data.footerText.isNotBlank()) {
                 y += drawWrapped(g, data.footerText, pad, y, contentWidth, 19f, false, Align.CENTER)
             }
-            y += 24
+            val finalY = y + 24
         } finally {
             g.dispose()
         }
-        val finalHeight = y.coerceIn(1, image.height)
+        val finalHeight = finalY.coerceIn(1, image.height)
         val result = image.getSubimage(0, 0, width, finalHeight)
         val copy = BufferedImage(width, finalHeight, BufferedImage.TYPE_BYTE_BINARY)
         copy.createGraphics().useGraphics { it.drawImage(result, 0, 0, null) }
