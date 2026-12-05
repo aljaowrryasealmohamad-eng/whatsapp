@@ -7,6 +7,9 @@ import java.awt.Color as AwtColor
 import java.awt.Desktop
 import java.awt.Font
 import java.awt.RenderingHints
+import java.awt.font.TextLayout
+import java.text.AttributedString
+import java.awt.font.TextAttribute
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -107,10 +110,12 @@ internal object WindowsPrinterManager {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             var y = 34
             lines.forEachIndexed { index, line ->
-                g.font = Font(if (index == 0) "Tahoma" else "Arial", if (index == 0) Font.BOLD else Font.PLAIN, if (index == 0) 25 else 21)
-                val metrics = g.fontMetrics
-                val x = (width - metrics.stringWidth(line)) / 2
-                g.drawString(line, x.coerceAtLeast(2), y)
+                val font = Font(
+                    if (index == 0) "Tahoma" else "Arial",
+                    if (index == 0) Font.BOLD else Font.PLAIN,
+                    if (index == 0) 25 else 21
+                )
+                drawReceiptLine(g, line, width, y, font)
                 y += lineHeight
             }
             if (qr != null) {
@@ -125,6 +130,22 @@ internal object WindowsPrinterManager {
             g.dispose()
         }
         return image
+    }
+
+    private fun drawReceiptLine(
+        graphics: java.awt.Graphics2D,
+        value: String,
+        canvasWidth: Int,
+        baseline: Int,
+        font: Font
+    ) {
+        if (value.isBlank()) return
+        val attributed = AttributedString(value)
+        attributed.addAttribute(TextAttribute.FONT, font)
+        attributed.addAttribute(TextAttribute.RUN_DIRECTION, TextAttribute.RUN_DIRECTION_RTL)
+        val layout = TextLayout(attributed.iterator, graphics.fontRenderContext)
+        graphics.color = AwtColor.BLACK
+        layout.draw(graphics, ((canvasWidth - layout.advance) / 2f).coerceAtLeast(2f), baseline.toFloat())
     }
 
     private fun encodeEscPosRaster(image: BufferedImage): ByteArray {
