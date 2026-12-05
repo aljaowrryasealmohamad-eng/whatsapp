@@ -17,13 +17,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toAwtImage
-import androidx.compose.ui.test.ImageComposeScene
+import androidx.compose.ui.renderComposeScene
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalLayoutDirection
-import java.awt.image.BufferedImage
-import javax.imageio.ImageIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +32,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
+import org.jetbrains.skia.EncodedImageFormat
 import java.nio.file.Files
 
 class WindowsVisualIntegrationTest {
@@ -258,7 +257,11 @@ class WindowsVisualIntegrationTest {
         screenTitle: String,
         content: @Composable () -> Unit
     ) {
-        val scene = ImageComposeScene(width = 1280, height = 800) {
+        val skiaImage = renderComposeScene(
+            width = 1280,
+            height = 800,
+            density = Density(1f)
+        ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(colorScheme = lightColorScheme()) {
                     Surface(Modifier.fillMaxSize()) {
@@ -282,13 +285,13 @@ class WindowsVisualIntegrationTest {
             }
         }
         try {
-            val awtImage: BufferedImage = scene.render().toAwtImage()
+            val pngBytes = skiaImage.encodeToData(EncodedImageFormat.PNG)?.bytes
+                ?: error("Skia could not encode Compose screenshot as PNG: $fileName")
             val file = File(output, fileName)
-            check(ImageIO.write(awtImage, "png", file)) { "PNG writer unavailable for $fileName" }
+            file.writeBytes(pngBytes)
             check(file.length() > 1000) { "Compose screenshot is empty: $fileName" }
-            awtImage.flush()
         } finally {
-            scene.close()
+            skiaImage.close()
         }
     }
 
