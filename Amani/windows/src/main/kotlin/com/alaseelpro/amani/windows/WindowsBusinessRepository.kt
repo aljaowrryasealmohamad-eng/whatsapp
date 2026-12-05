@@ -537,10 +537,21 @@ internal class WindowsBusinessRepository(
                 listOf("الخصم","", "",invoice.num("discount").toString()),
                 listOf("الضريبة","", "",invoice.num("taxAmount").toString()),
                 listOf("الإجمالي","", "",invoice.num("total").toString()))
+        val s=settings()
+        val extras=taxExtras()
+        val qrPayload=if(s.int("showQr")==0) "" else if(s.int("isTaxEnabled")==1) {
+            require(extras.sellerVatNumber.matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل إصدار فاتورة ZATCA" }
+            WindowsPrinterManager.zatcaTlvBase64(
+                s.str("storeName"),extras.sellerVatNumber,
+                java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(invoice.long("createdAt")),java.time.ZoneOffset.UTC)),
+                String.format(java.util.Locale.US,"%.2f",invoice.num("total")),
+                String.format(java.util.Locale.US,"%.2f",invoice.num("taxAmount"))
+            )
+        } else invoice.str("qrPayload")
         return WindowsPdfReportService.createA4(
             "فاتورة مبيعات ${invoice.str("invoiceNumber")}", "INVOICE",
-            listOf("الصنف","الكمية","سعر الوحدة","الإجمالي"), rows, settings(),
-            invoice.long("createdAt"), invoice.long("createdAt")
+            listOf("الصنف","الكمية","سعر الوحدة","الإجمالي"), rows, s,
+            invoice.long("createdAt"), invoice.long("createdAt"), qrPayload
         )
     }
 
