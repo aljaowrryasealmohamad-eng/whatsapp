@@ -89,9 +89,10 @@ internal fun ManualPosScreen(
     val discountValue = discount.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it <= subtotal } ?: -1.0
     val taxEnabled = settings["isTaxEnabled"].toString().toIntOrNull() == 1
     val taxRate = if (taxEnabled) (settings["taxRate"] as? Number)?.toDouble() ?: 0.0 else 0.0
+    val taxExtras = remember(revision) { business.taxExtras() }
     val taxable = (subtotal - discountValue.coerceAtLeast(0.0)).coerceAtLeast(0.0)
-    val tax = kotlin.math.round(taxable * taxRate) / 100.0
-    val total = taxable + tax
+    val tax = if (taxExtras.isPriceTaxInclusive && taxRate > 0.0) kotlin.math.round(taxable * taxRate / (100.0 + taxRate) * 100.0) / 100.0 else kotlin.math.round(taxable * taxRate) / 100.0
+    val total = if (taxExtras.isPriceTaxInclusive) taxable else taxable + tax
     val projected = ((chosen?.get("balance") as? Number)?.toDouble() ?: 0.0) + if (payment == "CREDIT") total else 0.0
     val limit = (chosen?.get("creditLimit") as? Number)?.toDouble() ?: 0.0
     val overLimit = payment == "CREDIT" && limit > 0 && projected > limit + 0.000001
