@@ -179,7 +179,7 @@ internal class WindowsBusinessRepository(
             val customer = c.one("SELECT * FROM CustomerEntity WHERE customerId=?", customerId) ?: error("العميل المحدد غير موجود")
             val subtotal = lines.sumOf { it.quantity * it.unitPrice }
             require(subtotal.isFinite() && discount <= subtotal + 0.000001) { "الخصم يجب ألا يتجاوز المجموع الفرعي" }
-            val taxRate = if (settings.int("isTaxEnabled") == 1) settings.num("taxRate").coerceIn(0.0, 100.0) else 0.0
+            val taxRate = if (settings.intValue("isTaxEnabled") == 1) settings.num("taxRate").coerceIn(0.0, 100.0) else 0.0
             val taxBase = (subtotal - discount).coerceAtLeast(0.0)
             val taxExtras = WindowsExtendedSettings.read(role)
             val taxAmount = if (taxExtras.isPriceTaxInclusive && taxRate > 0.0) round(taxBase * taxRate / (100.0 + taxRate) * 100.0) / 100.0 else round(taxBase * taxRate) / 100.0
@@ -212,7 +212,7 @@ internal class WindowsBusinessRepository(
                 val cost = if (line.productId == null) 0.0 else {
                     val product = c.one("SELECT * FROM ProductEntity WHERE productId=? AND isActive=1", line.productId)
                         ?: error("الصنف المرتبط بالمخزون غير موجود: ${line.name}")
-                    require(product.int("stockQty") >= line.quantity.toInt() && line.quantity % 1.0 == 0.0) {
+                    require(product.intValue("stockQty") >= line.quantity.toInt() && line.quantity % 1.0 == 0.0) {
                         "الكمية المطلوبة غير متوفرة في المخزون: ${line.name}"
                     }
                     product.num("costPrice")
@@ -343,8 +343,8 @@ internal class WindowsBusinessRepository(
                     if (!productId.isNullOrBlank()) c.prepareStatement(
                         "UPDATE ProductEntity SET stockQty=stockQty-?,updatedAt=? WHERE productId=? AND stockQty>=?"
                     ).use { ps ->
-                        ps.setInt(1,item.int("quantity")); ps.setLong(2,now); ps.setString(3,productId)
-                        ps.setInt(4,item.int("quantity")); check(ps.executeUpdate()==1) { "تعذر عكس مخزون الفاتورة القديمة" }
+                        ps.setInt(1,item.intValue("quantity")); ps.setLong(2,now); ps.setString(3,productId)
+                        ps.setInt(4,item.intValue("quantity")); check(ps.executeUpdate()==1) { "تعذر عكس مخزون الفاتورة القديمة" }
                     }
                 }
                 if (old.str("paymentMethod")=="CREDIT") {
@@ -499,9 +499,9 @@ internal class WindowsBusinessRepository(
         val items = db.queryRows("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid=? ORDER BY rowid") { it.setString(1,invoiceUuid) }
         val s = settings()
         val extras = taxExtras()
-        val taxEnabled = s.int("isTaxEnabled") == 1
+        val taxEnabled = s.intValue("isTaxEnabled") == 1
         val now = invoice.long("createdAt")
-        val qrEnabled = s.int("showQr") != 0
+        val qrEnabled = s.intValue("showQr") != 0
         val taxQr = if (!qrEnabled) "" else if (taxEnabled) {
             require(extras.sellerVatNumber.trim().matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل طباعة فاتورة ZATCA" }
             WindowsPrinterManager.zatcaTlvBase64(
@@ -527,8 +527,8 @@ internal class WindowsBusinessRepository(
             if (s.str("footerText").isNotBlank()) add(s.str("footerText"))
         }.filter { it.isNotBlank() }
         WindowsPrinterManager.printThermalTcp(
-            s.str("printerIp"), s.int("printerPort").takeIf { it > 0 } ?: 9100,
-            s.int("paperWidthMm").takeIf { it == 58 || it == 80 } ?: 58,
+            s.str("printerIp"), s.intValue("printerPort").takeIf { it > 0 } ?: 9100,
+            s.intValue("paperWidthMm").takeIf { it == 58 || it == 80 } ?: 58,
             lines, taxQr
         )
     }
@@ -538,7 +538,7 @@ internal class WindowsBusinessRepository(
             ?: error("الفاتورة غير موجودة")
         val items = db.queryRows("SELECT * FROM InvoiceItemEntity WHERE invoiceUuid=? ORDER BY rowid") { it.setString(1,invoiceUuid) }
         val s=settings()
-        val taxEnabled=s.int("isTaxEnabled")==1
+        val taxEnabled=s.intValue("isTaxEnabled")==1
         val summaryRows=mutableListOf(
             listOf("المجموع","", "",invoice.num("subtotal").toString()),
             listOf("الخصم","", "",invoice.num("discount").toString())
@@ -547,7 +547,7 @@ internal class WindowsBusinessRepository(
         summaryRows.add(listOf("الإجمالي","", "",invoice.num("total").toString()))
         val rows = items.map { listOf(it.str("itemName"),it.num("quantity").toString(),it.num("unitPrice").toString(),it.num("lineTotal").toString()) } + summaryRows
         val extras=taxExtras()
-        val qrPayload=if(s.int("showQr")==0) "" else if(s.int("isTaxEnabled")==1) {
+        val qrPayload=if(s.intValue("showQr")==0) "" else if(s.intValue("isTaxEnabled")==1) {
             require(extras.sellerVatNumber.matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل إصدار فاتورة ZATCA" }
             WindowsPrinterManager.zatcaTlvBase64(
                 s.str("storeName"),extras.sellerVatNumber,
@@ -683,12 +683,12 @@ internal class WindowsBusinessRepository(
                GROUP BY p.productId ORDER BY p.name"""
         ){it.setLong(1,monthStart);it.setLong(2,now+1L);it.setLong(3,cutoff);it.setLong(4,now+1L)}
         return products.map{row->
-            val stock=row.int("stockQty").coerceAtLeast(0)
+            val stock=row.intValue("stockQty").coerceAtLeast(0)
             val sold=row.num("monthSoldQty")
             val daily=sold/daysElapsed
             row+mapOf(
                 "stale" to (stock>0&&row.num("costPrice")>0.0&&row.num("recentSoldQty")==0.0),
-                "lowStock" to (row.int("isActive")==1&&stock<=row.int("minStockAlert")),
+                "lowStock" to (row.intValue("isActive")==1&&stock<=row.intValue("minStockAlert")),
                 "stockoutDays" to if(stock>0&&daily>0.0) kotlin.math.ceil(stock/daily).toInt() else -1,
                 "frozenCapital" to stock*row.num("costPrice")
             )
@@ -843,7 +843,7 @@ internal class WindowsBusinessRepository(
 
     fun canSeeCost(): Boolean {
         if (!isBranch) return true
-        return db.queryRows("SELECT canAccessPurchases FROM LocalSettingsEntity WHERE id=1").single().int("canAccessPurchases")==1
+        return db.queryRows("SELECT canAccessPurchases FROM LocalSettingsEntity WHERE id=1").single().intValue("canAccessPurchases")==1
     }
 
     private fun ensurePurchasesPermission() {
@@ -922,7 +922,7 @@ private fun java.sql.ResultSet.toMap(): Map<String,Any?> {
 }
 private fun Map<String,Any?>.str(key:String):String=this[key]?.toString().orEmpty()
 private fun Map<String,Any?>.num(key:String):Double=(this[key] as? Number)?.toDouble() ?: this[key]?.toString()?.toDoubleOrNull() ?: 0.0
-private fun Map<String,Any?>.int(key:String):Int=num(key).toInt()
+private fun Map<String,Any?>.intValue(key:String):Int=num(key).toInt()
 private fun Map<String,Any?>.long(key:String):Long=num(key).toLong()
 private fun Any?.asDouble():Double=(this as? Number)?.toDouble() ?: this?.toString()?.toDoubleOrNull() ?: 0.0
 private fun java.sql.PreparedStatement.nullable(index:Int,value:String?) {
