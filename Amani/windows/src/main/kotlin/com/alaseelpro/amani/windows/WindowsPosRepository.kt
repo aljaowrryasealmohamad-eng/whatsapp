@@ -728,12 +728,15 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             val width = maxOf(1, (source.width * scale).toInt())
             val height = maxOf(1, (source.height * scale).toInt())
             val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-            image.createGraphics().use { graphics ->
+            val graphics = image.createGraphics()
+            try {
                 graphics.setRenderingHint(
                     java.awt.RenderingHints.KEY_INTERPOLATION,
                     java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR
                 )
                 graphics.drawImage(source, 0, 0, width, height, null)
+            } finally {
+                graphics.dispose()
             }
             java.io.ByteArrayOutputStream().use { output ->
                 javax.imageio.ImageIO.write(image, "png", output)
