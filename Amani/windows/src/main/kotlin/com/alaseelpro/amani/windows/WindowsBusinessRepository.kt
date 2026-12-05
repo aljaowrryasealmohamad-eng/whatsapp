@@ -504,6 +504,82 @@ internal class WindowsBusinessRepository(
             "netProfit" to sales-cost-expensesTotal,"receivables" to receivables,"payables" to payables,"cash" to cash)
     }
 
+    fun accountingDashboard(from: Long, untilExclusive: Long): Map<String, Double> {
+        require(!isBranch) { "المحاسبة متاحة في الرئيسي فقط" }
+        val totals = accountingTotals(from, untilExclusive)
+        fun sum(sql: String): Double = db.queryRows(sql) { ps ->
+            ps.setLong(1, from); ps.setLong(2, untilExclusive)
+        }.firstOrNull()?.values?.firstOrNull().asDouble()
+        val cashSales = sum("SELECT COALESCE(SUM(total),0) FROM InvoiceEntity WHERE paymentMethod='CASH' AND createdAt>=? AND createdAt<?")
+        val cardSales = sum("SELECT COALESCE(SUM(total),0) FROM InvoiceEntity WHERE paymentMethod='CARD' AND createdAt>=? AND createdAt<?")
+        val cashPurchases = sum("SELECT COALESCE(SUM(total),0) FROM purchases WHERE paymentMethod='CASH' AND createdAt>=? AND createdAt<?")
+        val cardPurchases = sum("SELECT COALESCE(SUM(total),0) FROM purchases WHERE paymentMethod='CARD' AND createdAt>=? AND createdAt<?")
+        val cashExpenses = sum("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE paymentMethod='CASH' AND createdAt>=? AND createdAt<?")
+        val cardExpenses = sum("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE paymentMethod='CARD' AND createdAt>=? AND createdAt<?")
+        val receipts = sum("SELECT COALESCE(SUM(credit),0) FROM CustomerLedgerEntity WHERE createdAt>=? AND createdAt<?")
+        val supplierPayments = sum("SELECT COALESCE(SUM(paidToSupplier),0) FROM supplier_ledger WHERE createdAt>=? AND createdAt<?")
+        val cash = cashSales + receipts - cashPurchases - cashExpenses - supplierPayments
+        val bank = cardSales - cardPurchases - cardExpenses
+        val receivables = db.queryRows("SELECT COALESCE(SUM(balance),0) AS value FROM CustomerEntity").first().num("value")
+        val inventoryCost = db.queryRows("SELECT COALESCE(SUM(stockQty*costPrice),0) AS value FROM ProductEntity WHERE isActive=1").first().num("value")
+        val payables = db.queryRows("SELECT COALESCE(SUM(balanceOwed),0) AS value FROM suppliers").first().num("value")
+        val vat = sum("SELECT COALESCE(SUM(taxAmount),0) FROM InvoiceEntity WHERE createdAt>=? AND createdAt<?")
+        return totals + mapOf(
+            "cash" to cash, "bank" to bank, "receivables" to receivables,
+            "inventoryCost" to inventoryCost, "payables" to payables, "vatCollected" to vat
+        )
+    }
+
+    fun accountingArchive(from: Long, untilExclusive: Long): List<Map<String, Any?>> {
+        require(!isBranch) { "الأرشيف المحاسبي متاح في الرئيسي فقط" }
+        val rows = mutableListOf<Map<String, Any?>>()
+        db.queryRows("SELECT invoiceNumber AS reference,customerName AS title,paymentMethod AS method,total AS amount,createdAt AS date FROM InvoiceEntity WHERE createdAt>=? AND createdAt<? ORDER BY createdAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "SALES")) }
+        db.queryRows("SELECT purchaseNumber AS reference,supplierName AS title,paymentMethod AS method,total AS amount,createdAt AS date FROM purchases WHERE createdAt>=? AND createdAt<? ORDER BY createdAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "PURCHASES")) }
+        db.queryRows("SELECT ledgerId AS reference,description AS title,COALESCE(paymentMethod,'') AS method,credit AS amount,createdAt AS date FROM CustomerLedgerEntity WHERE credit>0 AND createdAt>=? AND createdAt<? ORDER BY createdAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "RECEIPT")) }
+        db.queryRows("SELECT ledgerId AS reference,description AS title,'CASH' AS method,paidToSupplier AS amount,createdAt AS date FROM supplier_ledger WHERE paidToSupplier>0 AND createdAt>=? AND createdAt<? ORDER BY createdAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "PAYMENT")) }
+        db.queryRows("SELECT expenseRef AS reference,note AS title,paymentMethod AS method,amount,createdAt AS date FROM expenses WHERE createdAt>=? AND createdAt<? ORDER BY createdAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "EXPENSES")) }
+        db.queryRows("SELECT reportRef AS reference,title,reportType AS method,summaryAmount AS amount,issuedAt AS date FROM issued_reports WHERE issuedAt>=? AND issuedAt<? ORDER BY issuedAt DESC") {
+            it.setLong(1,from); it.setLong(2,untilExclusive)
+        }.forEach { rows.add(it + mapOf("type" to "REPORT")) }
+        return rows.sortedByDescending { (it["date"] as? Number)?.toLong() ?: 0L }
+    }
+
+    fun accountingReportRows(type: String, from: Long, untilExclusive: Long): List<List<String>> {
+        require(!isBranch) { "التقارير متاحة في الرئيسي فقط" }
+        return when (type) {
+            "SALES" -> db.queryRows("SELECT invoiceNumber,customerName,paymentMethod,subtotal,discount,taxAmount,total,createdAt FROM InvoiceEntity WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
+                it.setLong(1,from); it.setLong(2,untilExclusive)
+            }.map { listOf(it.str("invoiceNumber"),it.str("customerName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("taxAmount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            "PURCHASES" -> db.queryRows("SELECT purchaseNumber,supplierName,paymentMethod,subtotal,discount,total,createdAt FROM purchases WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
+                it.setLong(1,from); it.setLong(2,untilExclusive)
+            }.map { listOf(it.str("purchaseNumber"),it.str("supplierName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            "DEBTS" -> db.queryRows("SELECT name,balance,creditLimit,updatedAt FROM CustomerEntity ORDER BY balance DESC").map {
+                listOf(it.str("name"),it.num("balance").toString(),it.num("creditLimit").toString(),it.long("updatedAt").toString())
+            }
+            "EXPENSES" -> db.queryRows("SELECT expenseRef,category,note,paymentMethod,amount,createdAt FROM expenses WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
+                it.setLong(1,from); it.setLong(2,untilExclusive)
+            }.map { listOf(it.str("expenseRef"),it.str("category"),it.str("note"),it.str("paymentMethod"),it.num("amount").toString(),it.long("createdAt").toString()) }
+            "BALANCE" -> {
+                val s=accountingDashboard(from,untilExclusive)
+                s.entries.map { listOf(it.key,it.value.toString()) }
+            }
+            "VAT" -> db.queryRows("SELECT invoiceNumber,subtotal,taxRate,taxAmount,total,createdAt FROM InvoiceEntity WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
+                it.setLong(1,from); it.setLong(2,untilExclusive)
+            }.map { listOf(it.str("invoiceNumber"),it.num("subtotal").toString(),it.num("taxRate").toString(),it.num("taxAmount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            else -> error("نوع التقرير غير معروف")
+        }
+    }
+
     fun canSeeCost(): Boolean {
         if (!isBranch) return true
         return db.queryRows("SELECT canAccessPurchases FROM LocalSettingsEntity WHERE id=1").single().int("canAccessPurchases")==1
