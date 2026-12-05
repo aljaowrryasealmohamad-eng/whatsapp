@@ -23,7 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.backup.DatabaseBackupManager
-import com.alaseelpro.amani.data.local.*\nimport com.alaseelpro.amani.util.InvoicePdfHelper\nimport com.alaseelpro.amani.util.InvoiceWithItems
+import com.alaseelpro.amani.data.local.*
+import com.alaseelpro.amani.util.InvoicePdfHelper
+import com.alaseelpro.amani.util.InvoiceWithItems
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
