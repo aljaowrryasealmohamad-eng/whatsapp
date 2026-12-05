@@ -329,7 +329,7 @@ private fun SettingsScreen(
         branches.clear()
         if (!RoleConfig.IS_BRANCH_APP) branches.addAll(repository.branches())
     }
-    LaunchedEffect(channelIdForEffect(repository)) {
+    LaunchedEffect(repository.currentChannelId()) {
         refreshBranches()
     }
     var endpoint by remember {
