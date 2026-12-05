@@ -674,12 +674,12 @@ internal class WindowsBusinessRepository(
         return when (type) {
             "SALES" -> db.queryRows("SELECT invoiceNumber,customerName,paymentMethod,subtotal,discount,taxAmount,total,createdAt FROM InvoiceEntity WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
                 it.setLong(1,from); it.setLong(2,untilExclusive)
-            }.map { listOf(it.str("invoiceNumber"),it.str("customerName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("taxAmount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            }.map { listOf(it.str("invoiceNumber"),it.str("customerName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("taxAmount").toString(),it.num("total").toString(),formatReportDate(it.long("createdAt"))) }
             "PURCHASES" -> db.queryRows("SELECT purchaseNumber,supplierName,paymentMethod,subtotal,discount,total,createdAt FROM purchases WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
                 it.setLong(1,from); it.setLong(2,untilExclusive)
-            }.map { listOf(it.str("purchaseNumber"),it.str("supplierName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            }.map { listOf(it.str("purchaseNumber"),it.str("supplierName"),it.str("paymentMethod"),it.num("subtotal").toString(),it.num("discount").toString(),it.num("total").toString(),formatReportDate(it.long("createdAt"))) }
             "DEBTS" -> db.queryRows("SELECT name,balance,creditLimit,updatedAt FROM CustomerEntity WHERE updatedAt>=? AND updatedAt<? ORDER BY balance DESC") { it.setLong(1,from); it.setLong(2,untilExclusive) }.map {
-                listOf(it.str("name"),it.num("balance").toString(),it.num("creditLimit").toString(),it.long("updatedAt").toString())
+                listOf(it.str("name"),it.num("balance").toString(),it.num("creditLimit").toString(),formatReportDate(it.long("updatedAt")))
             }
             "EXPENSES" -> db.queryRows("SELECT expenseRef,category,note,paymentMethod,amount,createdAt FROM expenses WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
                 it.setLong(1,from); it.setLong(2,untilExclusive)
@@ -822,6 +822,9 @@ internal class WindowsBusinessRepository(
         }
     }
 }
+
+private fun formatReportDate(value: Long): String =
+    java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).format(java.util.Date(value))
 
 private fun Connection.one(sql: String, value: String? = null): Map<String,Any?>? =
     prepareStatement(sql).use { ps ->
