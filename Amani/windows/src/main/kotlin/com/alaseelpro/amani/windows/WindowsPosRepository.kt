@@ -595,71 +595,73 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
 
         val ledgerId = "purchase-$purchaseId"
         if (update && old != null) {
-            val oldBalance = supplier ?: 0.0
-            val ledgerRows = c.prepareStatement(
-                """SELECT ledgerId,createdAt,description,creditForSupplier,paidToSupplier
-                   FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"""
-            ).use { ps ->
-                ps.setString(1, supplierId)
-                ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) add(
-                            listOf(
-                                rs.getString("ledgerId"), rs.getLong("createdAt"), rs.getString("description"),
-                                rs.getDouble("creditForSupplier"), rs.getDouble("paidToSupplier")
+            if (old["paymentMethod"] == "CREDIT" || paymentMethod == "CREDIT") {
+                val oldBalance = supplier ?: 0.0
+                val ledgerRows = c.prepareStatement(
+                    """SELECT ledgerId,createdAt,description,creditForSupplier,paidToSupplier
+                       FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"""
+                ).use { ps ->
+                    ps.setString(1, supplierId)
+                    ps.executeQuery().use { rs ->
+                        buildList {
+                            while (rs.next()) add(
+                                listOf(
+                                    rs.getString("ledgerId"), rs.getLong("createdAt"), rs.getString("description"),
+                                    rs.getDouble("creditForSupplier"), rs.getDouble("paidToSupplier")
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
-            val netLedger = ledgerRows.sumOf { (it[3] as Double) - (it[4] as Double) }
-            val openingBalance = oldBalance - netLedger
-            val existingEntry = ledgerRows.firstOrNull { it[0] == ledgerId }
-            if (paymentMethod == "CREDIT") {
-                val description = "فاتورة مشتريات آجلة $purchaseNumber"
-                if (existingEntry == null) {
-                    c.prepareStatement(
-                        """INSERT INTO supplier_ledger(ledgerId,supplierId,createdAt,description,creditForSupplier,paidToSupplier,balanceAfter)
-                           VALUES(?,?,?,?,?,0,0)"""
-                    ).use { ps ->
-                        ps.setString(1, ledgerId); ps.setString(2, supplierId)
-                        ps.setLong(3, old["createdAt"] as Long); ps.setString(4, description); ps.setDouble(5, total)
-                        ps.executeUpdate()
+                val netLedger = ledgerRows.sumOf { (it[3] as Double) - (it[4] as Double) }
+                val openingBalance = oldBalance - netLedger
+                val existingEntry = ledgerRows.firstOrNull { it[0] == ledgerId }
+                if (paymentMethod == "CREDIT") {
+                    val description = "فاتورة مشتريات آجلة ${old["purchaseNumber"]}"
+                    if (existingEntry == null) {
+                        c.prepareStatement(
+                            """INSERT INTO supplier_ledger(ledgerId,supplierId,createdAt,description,creditForSupplier,paidToSupplier,balanceAfter)
+                               VALUES(?,?,?,?,?,0,0)"""
+                        ).use { ps ->
+                            ps.setString(1, ledgerId); ps.setString(2, supplierId)
+                            ps.setLong(3, old["createdAt"] as Long); ps.setString(4, description); ps.setDouble(5, total)
+                            ps.executeUpdate()
+                        }
+                    } else {
+                        c.prepareStatement(
+                            "UPDATE supplier_ledger SET description=?,creditForSupplier=?,paidToSupplier=0 WHERE ledgerId=?"
+                        ).use { ps ->
+                            ps.setString(1, description); ps.setDouble(2, total); ps.setString(3, ledgerId); ps.executeUpdate()
+                        }
                     }
-                } else {
-                    c.prepareStatement(
-                        "UPDATE supplier_ledger SET description=?,creditForSupplier=?,paidToSupplier=0 WHERE ledgerId=?"
-                    ).use { ps ->
-                        ps.setString(1, description); ps.setDouble(2, total); ps.setString(3, ledgerId); ps.executeUpdate()
-                    }
-                }
-            } else if (existingEntry != null) {
-                c.prepareStatement("DELETE FROM supplier_ledger WHERE ledgerId=?").use {
-                    it.setString(1, ledgerId); it.executeUpdate()
-                }
-            }
-            var running = openingBalance
-            val refreshed = c.prepareStatement(
-                "SELECT ledgerId,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"
-            ).use { ps ->
-                ps.setString(1, supplierId)
-                ps.executeQuery().use { rs ->
-                    buildList {
-                        while (rs.next()) add(Triple(rs.getString(1), rs.getDouble(2), rs.getDouble(3)))
+                } else if (existingEntry != null) {
+                    c.prepareStatement("DELETE FROM supplier_ledger WHERE ledgerId=?").use {
+                        it.setString(1, ledgerId); it.executeUpdate()
                     }
                 }
-            }
-            refreshed.forEach { row ->
-                running += row.second - row.third
-                c.prepareStatement("UPDATE supplier_ledger SET balanceAfter=? WHERE ledgerId=?").use {
-                    it.setDouble(1, running); it.setString(2, row.first); it.executeUpdate()
+                var running = openingBalance
+                val refreshed = c.prepareStatement(
+                    "SELECT ledgerId,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt ASC,ledgerId ASC"
+                ).use { ps ->
+                    ps.setString(1, supplierId)
+                    ps.executeQuery().use { rs ->
+                        buildList {
+                            while (rs.next()) add(Triple(rs.getString(1), rs.getDouble(2), rs.getDouble(3)))
+                        }
+                    }
+                }
+                refreshed.forEach { row ->
+                    running += row.second - row.third
+                    c.prepareStatement("UPDATE supplier_ledger SET balanceAfter=? WHERE ledgerId=?").use {
+                        it.setDouble(1, running); it.setString(2, row.first); it.executeUpdate()
+                    }
+                }
+                c.prepareStatement("UPDATE suppliers SET balanceOwed=?,updatedAt=? WHERE supplierId=?").use { ps ->
+                    ps.setDouble(1, running); ps.setLong(2, System.currentTimeMillis()); ps.setString(3, supplierId)
+                    ps.executeUpdate()
                 }
             }
-            c.prepareStatement("UPDATE suppliers SET balanceOwed=?,updatedAt=? WHERE supplierId=?").use { ps ->
-                ps.setDouble(1, running); ps.setLong(2, System.currentTimeMillis()); ps.setString(3, supplierId)
-                ps.executeUpdate()
-            }
-        } else if (paymentMethod == "CREDIT") {
+        }else if (paymentMethod == "CREDIT") {
             val currentBalance = supplier ?: 0.0
             val balance = currentBalance + total
             c.prepareStatement("UPDATE suppliers SET balanceOwed=?,updatedAt=? WHERE supplierId=?").use { ps ->
