@@ -471,6 +471,30 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
 }
 
 @Composable
+internal fun InvoicesScreen(business:WindowsBusinessRepository,onStatus:(String)->Unit) {
+    var query by remember { mutableStateOf("") }
+    var revision by remember { mutableIntStateOf(0) }
+    val invoices=remember(revision){business.invoices()}
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("بحث برقم الفاتورة أو العميل")},singleLine=true)
+        invoices.filter{query.isBlank()||it["invoiceNumber"].toString().contains(query,true)||it["customerName"].toString().contains(query,true)}.forEach{invoice->
+            Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Text(invoice["invoiceNumber"].toString(),fontWeight=FontWeight.Bold,color=navy)
+                    Text(invoice["customerName"].toString())
+                    Text("${businessMoney((invoice["total"] as Number).toDouble())} • ${invoice["paymentMethod"]} • ${invoice["syncStatus"]}",color=muted)
+                    Text(java.text.SimpleDateFormat("yyyy/MM/dd HH:mm",Locale.US).format(java.util.Date((invoice["createdAt"] as Number).toLong())),fontSize=11.sp,color=muted)
+                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick={runCatching{business.printInvoiceThermal(invoice["invoiceUuid"].toString())}.onSuccess{onStatus("تم إرسال الإيصال للطابعة")}.onFailure{onStatus(it.message?:"فشلت الطباعة")}}){Text("طباعة حرارية")}
+                        TextButton(onClick={runCatching{business.createInvoicePdf(invoice["invoiceUuid"].toString())}.onSuccess{onStatus("تم حفظ الفاتورة PDF: ${it.absolutePath}")}.onFailure{onStatus(it.message?:"تعذر إنشاء PDF")}}){Text("حفظ A4 PDF")}
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CustomerEditorDialog(
     title: String,
     initialName: String = "",
