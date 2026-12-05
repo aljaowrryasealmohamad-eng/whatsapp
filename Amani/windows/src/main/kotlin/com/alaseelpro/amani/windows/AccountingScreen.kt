@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -208,20 +209,45 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                 }
             }
             "التنبؤ والركود" -> {
-                val products=business.products()
-                val low=products.filter{((it["stockQty"] as Number).toInt())<=((it["minStockAlert"] as Number).toInt())}
-                val stale=products.filter{((it["stockQty"] as Number).toInt())>0}.sortedBy{(it["updatedAt"] as Number).toLong()}
+                val now=System.currentTimeMillis()
+                val since=now-30L*24*60*60*1000
+                val inventory=business.forecastInventory(since)
+                val trend=business.weeklySalesTrend()
+                val low=inventory.filter{(it["stockQty"] as Number).toInt()<=(it["minStockAlert"] as Number).toInt()}
+                val stale=inventory.filter{(it["stockQty"] as Number).toInt()>0&&(it["soldQty"] as Number).toDouble()==0.0}
+                val frozen=stale.sumOf{(it["stockQty"] as Number).toDouble()*(it["costPrice"] as Number).toDouble()}
+                val delayed=business.delayedCustomers(since)
                 Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("مؤشر المخزون والتنبؤ",fontWeight=FontWeight.Bold,color=navy)
-                        Text("الأصناف عند حد إعادة الطلب: ${low.size}")
-                        low.forEach{Text("• ${it["name"]} — المتاح ${it["stockQty"]}")}
-                        Text("الأصناف الراكدة المحتملة ورأس المال المجمّد",fontWeight=FontWeight.Bold)
-                        stale.take(20).forEach{p->
-                            val frozen=((p["stockQty"] as Number).toDouble())*((p["costPrice"] as Number).toDouble())
-                            Text("• ${p["name"]} — مخزون ${p["stockQty"]} — تكلفة ${money(frozen)}")
+                        Text("التنبؤ الخطي بالمبيعات — آخر أربعة أسابيع",fontWeight=FontWeight.Bold,color=navy)
+                        Canvas(Modifier.fillMaxWidth().height(180.dp)) {
+                            val max=trend.maxOrNull()?.coerceAtLeast(1.0)?:1.0
+                            val points=trend.mapIndexed { i,v ->
+                                Offset(size.width*(i/(trend.size-1).coerceAtLeast(1).toFloat()),size.height-18.dp.toPx()-(v/max*(size.height-36.dp.toPx())).toFloat())
+                            }
+                            if(points.size>1) {
+                                val path=Path().apply{moveTo(points.first().x,points.first().y);points.drop(1).forEach{lineTo(it.x,it.y)}}
+                                drawPath(path,navy,style=Stroke(4.dp.toPx(),cap=StrokeCap.Round))
+                                points.forEach{drawCircle(gold,6.dp.toPx(),it)}
+                            }
                         }
-                        Text("توصية: راجع الأصناف عند حد التنبيه أولاً، ثم قيّم المخزون مرتفع التكلفة منخفض الحركة قبل إعادة الشراء.",color=muted)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                            listOf("الأسبوع 1","الأسبوع 2","الأسبوع 3","الأسبوع 4").forEach{Text(it,fontSize=10.sp,color=muted)}
+                        }
+                        Text("توقع نفاد المخزون",fontWeight=FontWeight.Bold,color=navy)
+                        inventory.filter{(it["soldQty"] as Number).toDouble()>0.0}.forEach{p->
+                            val daily=(p["soldQty"] as Number).toDouble()/30.0
+                            val days=(p["stockQty"] as Number).toDouble()/daily
+                            Text("• ${p["name"]}: متوقع يكفي ${days.toInt()} يوماً تقريباً — المتاح ${p["stockQty"]}")
+                        }
+                        Text("الأصناف الراكدة ورأس المال المجمّد",fontWeight=FontWeight.Bold,color=navy)
+                        Text("عدد الأصناف دون حركة بيع خلال 30 يوماً: ${stale.size} — رأس المال المجمّد بالتكلفة: ${money(frozen)}")
+                        stale.take(20).forEach{p->Text("• ${p["name"]} — مخزون ${p["stockQty"]} — ${money((p["stockQty"] as Number).toDouble()*(p["costPrice"] as Number).toDouble())}")}
+                        Text("تنبيهات إعادة الطلب: ${low.size}",fontWeight=FontWeight.Bold,color=navy)
+                        low.forEach{Text("• ${it["name"]}: ${it["stockQty"]} متاح / حد التنبيه ${it["minStockAlert"]}")}
+                        Text("تأخر التحصيل — عملاء بلا حركة حسابية خلال 30 يوماً",fontWeight=FontWeight.Bold,color=navy)
+                        delayed.take(20).forEach{p->Text("• ${p["name"]}: ${money((p["balance"] as Number).toDouble())}")}
+                        Text("التوصيات: قدّم إعادة طلب الأصناف التي يقل مخزونها عن حد التنبيه، وراجع الأصناف الراكدة مرتفعة التكلفة، وتواصل مع العملاء ذوي الأرصدة القديمة.",color=muted)
                     }
                 }
             }
