@@ -17,7 +17,7 @@ import kotlin.concurrent.withLock
  */
 internal class WindowsPosDatabase private constructor(val file: Path) : AutoCloseable {
     private val lock = ReentrantLock()
-    private val connection: Connection = DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}")
+    private var connection: Connection = DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}")
 
     init {
         connection.createStatement().use { it.execute("PRAGMA foreign_keys=ON") }
@@ -73,12 +73,16 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
         if (Files.exists(file)) Files.copy(file, backup, StandardCopyOption.REPLACE_EXISTING)
         try {
             Files.copy(source, file, StandardCopyOption.REPLACE_EXISTING)
-            DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}").use { restored ->
-                restored.createStatement().use { it.execute("PRAGMA foreign_keys=ON") }
-                validateConnection(restored, requireIdentity = true)
-            }
+            connection = DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}")
+            connection.createStatement().use { it.execute("PRAGMA foreign_keys=ON") }
+            validateConnection(connection, requireIdentity = true)
         } catch (error: Throwable) {
-            if (Files.exists(backup)) Files.copy(backup, file, StandardCopyOption.REPLACE_EXISTING)
+            runCatching { if (!connection.isClosed) connection.close() }
+            if (Files.exists(backup)) {
+                Files.copy(backup, file, StandardCopyOption.REPLACE_EXISTING)
+                connection = DriverManager.getConnection("jdbc:sqlite:${file.toAbsolutePath()}")
+                connection.createStatement().use { it.execute("PRAGMA foreign_keys=ON") }
+            }
             throw error
         }
     }
@@ -118,6 +122,19 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
             }
         }
         validateConnection(connection, requireIdentity = true)
+        val settingsCount = connection.createStatement().use { st ->
+            st.executeQuery("SELECT COUNT(*) FROM LocalSettingsEntity").use { rs -> rs.next(); rs.getInt(1) }
+        }
+        if (settingsCount == 0) {
+            val pointCode = if (RoleConfig.IS_BRANCH_APP) "P00" else "P01"
+            val mainFlag = if (RoleConfig.IS_BRANCH_APP) 0 else 1
+            connection.prepareStatement(
+                """INSERT INTO LocalSettingsEntity
+                   (id, pointCode, storeName, storePhone, footerText, paperWidthMm, showQr,
+                    isTaxEnabled, printerName, printerMac, nextInvoiceSeq, isMainPoint)
+                   VALUES (1, ?, '', '', '', 58, 1, 0, NULL, NULL, 1, ?)"""
+            ).use { ps -> ps.setString(1, pointCode); ps.setInt(2, mainFlag); ps.executeUpdate() }
+        }
     }
 
     companion object {
