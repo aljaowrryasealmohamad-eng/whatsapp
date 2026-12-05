@@ -34,6 +34,12 @@ import org.junit.jupiter.api.Test
 import java.io.File
 import org.jetbrains.skia.EncodedImageFormat
 import java.nio.file.Files
+import javax.imageio.ImageIO
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.common.PDRectangle
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory
 
 class WindowsVisualIntegrationTest {
     @Test
@@ -203,6 +209,32 @@ class WindowsVisualIntegrationTest {
                 )
             )
 
+            // Export the exact full-height raster receipt to a thermal-sized PDF page.
+            // The PDF page uses the physical paper width and the image's complete aspect ratio;
+            // drawing the image across the whole page preserves every pixel without cropping.
+            val receiptPng = File(output, "windows_receipt_preview.png")
+            val receiptPdf = File(output, "windows_receipt_preview.pdf")
+            val receiptImage = ImageIO.read(receiptPng)
+                ?: error("Could not decode the complete thermal receipt PNG")
+            val receiptWidthPt = receiptSettings.int("paperWidthMm").let { if (it == 58) 58.0 else 80.0 } * 72.0 / 25.4
+            val receiptHeightPt = receiptWidthPt * receiptImage.height.toDouble() / receiptImage.width.toDouble()
+            PDDocument().use { document ->
+                val page = PDPage(PDRectangle(receiptWidthPt.toFloat(), receiptHeightPt.toFloat()))
+                document.addPage(page)
+                val pdfImage = LosslessFactory.createFromImage(document, receiptImage)
+                PDPageContentStream(document, page).use { stream ->
+                    stream.drawImage(pdfImage, 0f, 0f, receiptWidthPt.toFloat(), receiptHeightPt.toFloat())
+                }
+                document.save(receiptPdf)
+            }
+            receiptImage.flush()
+            PDDocument.load(receiptPdf).use { document ->
+                assertEquals(1, document.numberOfPages, "Thermal receipt PDF must contain exactly one full-page receipt")
+                val page = document.getPage(0).mediaBox
+                assertTrue(kotlin.math.abs(page.width - receiptWidthPt) < 0.1f, "PDF width must match the selected thermal paper width")
+                assertTrue(kotlin.math.abs(page.height - receiptHeightPt) < 0.1f, "PDF height must preserve the complete receipt image without cropping")
+            }
+
             val salesRows = mainBusiness.accountingReportRows("SALES", 0L, Long.MAX_VALUE)
             val identity = mainBusiness.settings()
             val generatedPdf = WindowsPdfReportService.createA4(
@@ -236,6 +268,8 @@ class WindowsVisualIntegrationTest {
 
             assertTrue(File(output, "windows_receipt_preview.png").length() > 1000)
             assertTrue(finalPdf.length() > 1000)
+            assertTrue(receiptPdf.length() > 1000, "Full thermal receipt PDF was not generated")
+            assertTrue(receiptPdf.readBytes().take(5).toByteArray().decodeToString().startsWith("%PDF-"))
             assertTrue(finalPdf.readBytes().take(5).toByteArray().decodeToString().startsWith("%PDF-"))
             if (!RoleConfig.IS_BRANCH_APP) {
                 listOf("ui_pos_screen.png", "ui_customers_screen.png", "ui_inventory_purchases_screen.png", "ui_accounting_screen.png").forEach { name ->
