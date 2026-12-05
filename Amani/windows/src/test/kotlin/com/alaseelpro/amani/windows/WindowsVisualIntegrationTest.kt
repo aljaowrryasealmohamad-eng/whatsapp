@@ -87,9 +87,15 @@ class WindowsVisualIntegrationTest {
                 "SELECT customerId FROM CustomerEntity WHERE customerId='$branchCustomerId'"
             ).size, "Branch-created customer must reach MainHub before its sales invoice")
 
-            val branchStock = (branchDb.queryRows(
-                "SELECT stockQty FROM ProductEntity WHERE productId='$productId'"
-            ).single()["stockQty"] as Number).toInt()
+            val branchProduct = branchDb.queryRows(
+                "SELECT isActive,stockQty FROM ProductEntity WHERE productId='$productId'"
+            ).single()
+            assertEquals(
+                1,
+                (branchProduct["isActive"] as Number).toInt(),
+                "Encrypted master snapshot must preserve SQLite isActive=1 as true on BranchPos"
+            )
+            val branchStock = (branchProduct["stockQty"] as Number).toInt()
             assertTrue(branchStock >= 1, "Branch must have stock available before creating the sale invoice")
 
             val invoiceId = branchBusiness.saveInvoice(
