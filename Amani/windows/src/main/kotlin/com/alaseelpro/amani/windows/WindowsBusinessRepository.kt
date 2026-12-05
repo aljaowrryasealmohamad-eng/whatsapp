@@ -266,6 +266,7 @@ internal class WindowsBusinessRepository(
         productId: String?, name: String, barcode: String?, sellingPrice: Double,
         costPrice: Double, stockQty: Int, minStockAlert: Int
     ): String {
+        check(!isBranch) { "إدارة الأصناف والأسعار تتم من الجهاز الرئيسي" }
         require(name.isNotBlank() && sellingPrice.isFinite() && sellingPrice >= 0.0 &&
             costPrice.isFinite() && costPrice >= 0.0 && stockQty >= 0 && minStockAlert >= 0) {
             "بيانات الصنف غير صحيحة"
