@@ -365,7 +365,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
         if (tab == "المخزون والأصناف") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("الأصناف والمخزون", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = navy)
-                Button(onClick = { editingProduct = null; showProductDialog = true }) { Text("+ صنف") }
+                if (!RoleConfig.IS_BRANCH_APP) Button(onClick = { editingProduct = null; showProductDialog = true }) { Text("+ صنف") }
             }
             products.forEach { p ->
                 val selling = (p["price"] as Number).toDouble()
@@ -380,7 +380,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                             Text("ربح الوحدة: ${businessMoney(selling-cost)}", color = if (selling < cost) Color(0xFFB42318) else Color(0xFF167447))
                             if (selling < cost) Text("تنبيه خسارة: سعر البيع أقل من التكلفة", color = Color(0xFFB42318), fontWeight = FontWeight.Bold)
                         }
-                        TextButton(onClick = { editingProduct = p; showProductDialog = true }) { Text("✎ تعديل بيانات الصنف") }
+                        if (!RoleConfig.IS_BRANCH_APP) TextButton(onClick = { editingProduct = p; showProductDialog = true }) { Text("✎ تعديل بيانات الصنف") }
                     }
                 }
             }
