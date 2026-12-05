@@ -49,7 +49,7 @@ internal class WindowsBranchSyncService(
         val manager = EncryptedChannelManager(channelId, pointCode, masterKey, transport)
         val (incoming, envelopeIds) = manager.receiveAndDecrypt()
         incoming.filter { it.type == SyncMessageType.MASTER_SNAPSHOT }.forEach(repository::applyMasterSnapshot)
-        manager.confirmReceived(envelopeIds)
+        check(manager.confirmReceived(envelopeIds)) { "تعذر تأكيد استلام الحزم" }
 
         val current = repository.settings()
         val canPurchase = current.intValue("canAccessPurchases") == 1
@@ -73,7 +73,7 @@ internal class WindowsBranchSyncService(
             )
         }
         packetEntries.chunked(50).forEach { batch ->
-            manager.sendPackets(batch.map { it.second })
+            check(manager.sendPackets(batch.map { it.second })) { "رفضت النقطة الرئيسية استلام دفعة المزامنة" }
             repository.markOutboxSynced(batch.map { it.first })
         }
         lastStatus = "المزامنة ناجحة — ${System.currentTimeMillis()}"
