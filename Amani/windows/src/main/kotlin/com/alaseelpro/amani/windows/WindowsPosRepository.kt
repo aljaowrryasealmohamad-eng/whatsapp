@@ -468,6 +468,7 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             ps.setString(1, supplierId)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getDouble(1) else null }
         }
+        if (update) require(supplier != null) { "المورد غير موجود لتعديل فاتورة المشتريات" }
         if (supplier == null) {
             val supplierJson = data.getAsJsonObject("supplier")
             c.prepareStatement(
@@ -721,7 +722,24 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
         if (path.isBlank()) return ""
         val file = Path.of(path)
         if (!Files.isRegularFile(file)) return ""
-        return runCatching { Base64.getEncoder().encodeToString(Files.readAllBytes(file)) }.getOrDefault("")
+        return runCatching {
+            val source = javax.imageio.ImageIO.read(file.toFile()) ?: return ""
+            val scale = minOf(1.0, 512.0 / maxOf(source.width, source.height))
+            val width = maxOf(1, (source.width * scale).toInt())
+            val height = maxOf(1, (source.height * scale).toInt())
+            val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            image.createGraphics().use { graphics ->
+                graphics.setRenderingHint(
+                    java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR
+                )
+                graphics.drawImage(source, 0, 0, width, height, null)
+            }
+            java.io.ByteArrayOutputStream().use { output ->
+                javax.imageio.ImageIO.write(image, "png", output)
+                Base64.getEncoder().encodeToString(output.toByteArray())
+            }
+        }.getOrDefault("")
     }
 }
 
