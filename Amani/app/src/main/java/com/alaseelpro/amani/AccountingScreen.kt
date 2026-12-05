@@ -393,7 +393,7 @@ fun AccountingScreen() {
                     Button(enabled = !busy, onClick = {
                         scope.launch {
                             setBusy(true)
-                            runCatching { AccountingReportPdfHelper.save(context, dao, item.first, from, to, branch) }
+                            runCatching { AccountingReportPdfHelper.save(context, dao, item.first, from, to, branch, previewOnly = true) }
                                 .onSuccess { file -> message("تم تجهيز التقرير للمعاينة"); onPreview(file) }
                                 .onFailure { message(it.message ?: "تعذر إنشاء التقرير") }
                             setBusy(false)
