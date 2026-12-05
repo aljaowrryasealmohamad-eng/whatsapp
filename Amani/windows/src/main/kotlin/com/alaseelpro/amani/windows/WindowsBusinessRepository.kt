@@ -648,6 +648,51 @@ internal class WindowsBusinessRepository(
         }
     }
 
+    fun customerStatementRows(customerId: String): List<Map<String, Any?>> {
+        val invoices = db.queryRows("SELECT invoiceNumber AS reference,createdAt AS date,paymentMethod AS method,total AS debit,0.0 AS credit,customerName AS description FROM InvoiceEntity WHERE customerId=?") { it.setString(1,customerId) }
+        val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,CASE WHEN debit>0 THEN 'CREDIT' ELSE COALESCE(paymentMethod,'CREDIT') END AS method,debit,credit,description FROM CustomerLedgerEntity WHERE customerId=? AND (credit>0 OR description LIKE '%افتتاحي%')") { it.setString(1,customerId) }
+        val events = (invoices + ledger).sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
+        var balance = 0.0
+        return events.map { row ->
+            balance += row.num("debit") - row.num("credit")
+            row + mapOf("balanceAfter" to balance)
+        }
+    }
+
+    fun createCustomerStatementPdf(customerId: String): java.io.File {
+        val customer = db.queryRows("SELECT * FROM CustomerEntity WHERE customerId=?") { it.setString(1,customerId) }.singleOrNull()
+            ?: error("العميل غير موجود")
+        val rows = customerStatementRows(customerId).map {
+            listOf(it.str("reference"),it.str("description"),it.str("method"),
+                java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(it.long("date"))),
+                it.num("debit").toString(),it.num("credit").toString(),it.num("balanceAfter").toString())
+        }
+        return WindowsPdfReportService.createStatement(
+            "كشف حساب عميل", listOf("المرجع","البيان","الطريقة","التاريخ","مدين","دائن","الرصيد"),
+            rows, settings(), customer.str("name")
+        )
+    }
+
+    fun createSupplierStatementPdf(supplierId: String): java.io.File {
+        ensurePurchasesPermission()
+        val supplier = db.queryRows("SELECT * FROM suppliers WHERE supplierId=?") { it.setString(1,supplierId) }.singleOrNull()
+            ?: error("المورد غير موجود")
+        val purchases = db.queryRows("SELECT purchaseNumber AS reference,createdAt AS date,paymentMethod AS method,total AS creditForSupplier,0.0 AS paidToSupplier FROM purchases WHERE supplierId=?") { it.setString(1,supplierId) }
+        val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,'صرف' AS method,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=?") { it.setString(1,supplierId) }
+        val events = (purchases + ledger).sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
+        var balance=0.0
+        val rows=events.map { row ->
+            balance += row.num("creditForSupplier") - row.num("paidToSupplier")
+            listOf(row.str("reference"),row.str("method"),
+                java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(row.long("date"))),
+                row.num("creditForSupplier").toString(),row.num("paidToSupplier").toString(),balance.toString())
+        }
+        return WindowsPdfReportService.createStatement(
+            "كشف حساب مورد",listOf("المرجع","النوع","التاريخ","مشتريات/مدين","مدفوع","الرصيد"),
+            rows,settings(),supplier.str("name")
+        )
+    }
+
     fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double) {
         require(!isBranch) { "إصدار التقارير متاح في الرئيسي فقط" }
         val now = System.currentTimeMillis()
