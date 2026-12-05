@@ -42,14 +42,17 @@ class MainActivity : ComponentActivity() {
     private val allFilesAccess = mutableStateOf(false)
     private val restoreNotice = mutableStateOf<String?>(null)
     private var restoreCheckRunning = false
+    private var hasCheckedAutoRestore = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hasCheckedAutoRestore = savedInstanceState?.getBoolean(STATE_AUTO_RESTORE_CHECKED) ?: false
         if (!BuildConfig.IS_BRANCH_APP) {
             allFilesAccess.value = DatabaseBackupManager.hasAllFilesAccess()
             val localDb = getDatabasePath("arjwan_alkhair_pos.db")
             if (!localDb.isFile || localDb.length() == 0L) {
-                if (allFilesAccess.value) {
+                if (allFilesAccess.value && !hasCheckedAutoRestore) {
+                    hasCheckedAutoRestore = true
                     val restoreResult = runCatching {
                         runBlocking(Dispatchers.IO) {
                             DatabaseBackupManager.autoRestoreIfFreshInstall(applicationContext)
@@ -85,7 +88,8 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.IS_BRANCH_APP) return
         val granted = DatabaseBackupManager.hasAllFilesAccess()
         allFilesAccess.value = granted
-        if (granted && !databaseReady.value && !restoreCheckRunning) {
+        if (granted && !databaseReady.value && !hasCheckedAutoRestore && !restoreCheckRunning) {
+            hasCheckedAutoRestore = true
             restoreCheckRunning = true
             lifecycleScope.launch {
                 val restoreResult = runCatching {
@@ -104,6 +108,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_AUTO_RESTORE_CHECKED, hasCheckedAutoRestore && databaseReady.value)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun openAllFilesAccessSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val appIntent = Intent(
@@ -117,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_RESTORE_NOTICE = "database_restore_notice"
+        private const val STATE_AUTO_RESTORE_CHECKED = "auto_restore_checked_once"
     }
 }
 

@@ -53,7 +53,7 @@ fun AccountingScreen() {
     var snapshot by remember { mutableStateOf<AccountingSnapshot?>(null) }
     var weeklySales by remember { mutableStateOf(List(4) { 0.0 }) }
     var archive by remember { mutableStateOf(listOf<AccountingArchiveRow>()) }
-    var expenseDialog by remember { mutableStateOf(false) }
+    var expenseDialog by rememberSaveable { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var archiveType by rememberSaveable { mutableStateOf("ALL") }

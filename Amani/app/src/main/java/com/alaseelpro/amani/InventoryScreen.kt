@@ -32,7 +32,7 @@ import java.util.Locale
 fun InventoryScreen(viewModel: PosViewModel, initialSection: Int = 0) {
     val settings by viewModel.settings.collectAsState()
     val showPurchasesTab = !BuildConfig.IS_BRANCH_APP || settings?.canAccessPurchases == true
-    var selectedSection by remember { mutableIntStateOf(initialSection) }
+    var selectedSection by rememberSaveable { mutableIntStateOf(initialSection) }
     LaunchedEffect(initialSection) { selectedSection = initialSection }
     LaunchedEffect(showPurchasesTab) { if (!showPurchasesTab) selectedSection = 0 }
     Column(Modifier.fillMaxSize()) {
@@ -56,7 +56,7 @@ private fun InventoryProductsScreen(viewModel: PosViewModel) {
     val branchProducts by viewModel.products.collectAsState()
     val products = if (BuildConfig.IS_BRANCH_APP) branchProducts else mainProducts
     var editing by remember { mutableStateOf<ProductEntity?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
     var restockProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var scannedBarcode by remember { mutableStateOf<String?>(null) }

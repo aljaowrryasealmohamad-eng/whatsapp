@@ -40,6 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import com.alaseelpro.amani.data.local.CustomerEntity
 import com.alaseelpro.amani.data.local.InvoiceLineInput
 import com.alaseelpro.amani.data.local.ProductEntity
@@ -73,34 +81,33 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     val settings by viewModel.settings.collectAsState()
     var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
     var customerSearchText by rememberSaveable { mutableStateOf("") }
-    var customerMenuExpanded by remember { mutableStateOf(false) }
-    var showNewCustomerDialog by remember { mutableStateOf(false) }
+    var customerMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var showNewCustomerDialog by rememberSaveable { mutableStateOf(false) }
     var newCustomerNameFallback by remember { mutableStateOf<String?>(null) }
 
     var manualName by rememberSaveable { mutableStateOf("") }
     var manualPrice by rememberSaveable { mutableStateOf("") }
     var manualQuantity by rememberSaveable { mutableStateOf("1") }
     var productSearch by rememberSaveable { mutableStateOf("") }
-    var barcodeInput by rememberSaveable { mutableStateOf("") }
-    var taxRateText by rememberSaveable { mutableStateOf("15") }
     val cart = remember { mutableStateListOf<ManualCartLine>() }
     var discountText by rememberSaveable { mutableStateOf("0") }
     var paymentMethod by rememberSaveable { mutableStateOf("CASH") }
     var allowCreditOverride by rememberSaveable { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var receiptPreview by remember { mutableStateOf<Bitmap?>(null) }
     var pdfInvoice by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var pendingBarcode by remember { mutableStateOf<String?>(null) }
-    var showQuickProductDialog by remember { mutableStateOf(false) }
+    var showQuickProductDialog by rememberSaveable { mutableStateOf(false) }
     var quickProductName by remember { mutableStateOf("") }
     var quickProductPrice by remember { mutableStateOf("") }
     var quickProductStock by remember { mutableStateOf("0") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val barcodeLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val code = result.contents?.trim().orEmpty()
-        if (code.isNotEmpty()) scope.launch {
+    fun addProductByBarcode(rawCode: String) {
+        val code = rawCode.trim()
+        if (code.isBlank()) return
+        scope.launch {
             runCatching { viewModel.getProductByBarcode(code) }
                 .onSuccess { product ->
                     if (product == null) {
@@ -113,13 +120,18 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                             feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
                         } else {
                             cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
-                            barcodeInput = ""
+                            productSearch = ""
+                            viewModel.setProductSearchQuery("")
                             feedback = "تمت إضافة ${product.name} (المتبقي: ${available - 1})"
                         }
                     }
                 }
                 .onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
         }
+    }
+    val barcodeLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val code = result.contents?.trim().orEmpty()
+        if (code.isNotEmpty()) addProductByBarcode(code)
     }
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -140,7 +152,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
         customerSearchText.isBlank() || customer.name.contains(customerSearchText.trim(), ignoreCase = true) ||
             (customer.phone?.contains(customerSearchText.trim(), ignoreCase = true) == true)
     }
-    LaunchedEffect(settings?.taxRate) { taxRateText = (settings?.taxRate ?: 15.0).toString() }
     val subtotal = cart.sumOf { it.lineTotal }
     val discountValue = discountText.toDoubleOrNull()
     val discountValid = discountValue != null && discountValue.isFinite() && discountValue >= 0.0 && discountValue <= subtotal + 0.000001
@@ -249,7 +260,20 @@ fun ManualPosScreen(viewModel: PosViewModel) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("الأصناف المحفوظة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = productSearch, onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) }, modifier = Modifier.weight(1f), label = { Text("بحث بالاسم أو الباركود") }, singleLine = true)
+                    OutlinedTextField(
+                        value = productSearch,
+                        onValueChange = { productSearch = it; viewModel.setProductSearchQuery(it) },
+                        modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) {
+                                addProductByBarcode(productSearch)
+                                true
+                            } else false
+                        },
+                        label = { Text("بحث بالاسم أو الباركود") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { addProductByBarcode(productSearch) })
+                    )
                     OutlinedButton(onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                             barcodeLauncher.launch(
@@ -263,22 +287,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                     }) { Icon(Icons.Default.QrCodeScanner, contentDescription = "مسح باركود"); Text("مسح") }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = barcodeInput, onValueChange = { barcodeInput = it.take(64) }, modifier = Modifier.weight(1f), label = { Text("أدخل الباركود يدوياً") }, singleLine = true)
-                    Button(onClick = {
-                        val code = barcodeInput.trim()
-                        if (code.isBlank()) feedback = "أدخل رقم الباركود أولاً" else scope.launch {
-                            runCatching { viewModel.getProductByBarcode(code) }.onSuccess { product ->
-                                if (product == null) { pendingBarcode = code; quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }
-                                else {
-                                    val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
-                                    if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
-                                    else { cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId)); barcodeInput = ""; feedback = "تمت إضافة ${product.name} إلى السلة" }
-                                }
-                            }.onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
-                        }
-                    }) { Text("إضافة") }
                 }
                 if (pendingBarcode != null) OutlinedButton(onClick = { quickProductName = ""; quickProductPrice = ""; quickProductStock = "0"; showQuickProductDialog = true }) { Text("إضافة الباركود ${pendingBarcode} إلى المخزون") }
                 if (products.isEmpty()) {
@@ -341,27 +349,6 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 )
                 if (!discountValid) Text("الخصم يجب أن يكون رقماً صحيحاً ولا يتجاوز المجموع الفرعي", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (canManageTax) Checkbox(checked = taxEnabled, onCheckedChange = { enabled ->
-                        val current = settings
-                        if (current == null) feedback = "الإعدادات غير جاهزة" else viewModel.saveLocalSettings(current.copy(isTaxEnabled = enabled)) { result ->
-                            result.fold({ feedback = if (enabled) "تم تفعيل الضريبة" else "تم إيقاف الضريبة" }, { feedback = it.message ?: "تعذر حفظ إعداد الضريبة" })
-                        }
-                    }) else Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("ضريبة القيمة المضافة", fontWeight = FontWeight.SemiBold)
-                        Text(if (taxEnabled) "مفعّلة" else "متوقفة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (canManageTax) OutlinedTextField(value = taxRateText, onValueChange = { taxRateText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(6) }, modifier = Modifier.width(105.dp), label = { Text("النسبة %") }, singleLine = true)
-                    else Text("${settings?.taxRate ?: 15.0}%", fontWeight = FontWeight.Bold)
-                }
-                if (canManageTax) OutlinedButton(onClick = {
-                    val rate = taxRateText.toDoubleOrNull()
-                    val current = settings
-                    if (rate == null || !rate.isFinite() || rate !in 0.0..100.0) feedback = "أدخل نسبة ضريبة من 0 إلى 100"
-                    else if (current == null) feedback = "الإعدادات غير جاهزة"
-                    else viewModel.saveLocalSettings(current.copy(taxRate = rate)) { result -> result.fold({ feedback = "تم حفظ نسبة الضريبة ${rate}%" }, { feedback = it.message ?: "تعذر حفظ نسبة الضريبة" }) }
-                }, modifier = Modifier.fillMaxWidth()) { Text("حفظ إعدادات الضريبة") }
                 AmountRow("المجموع الفرعي", subtotal)
                 AmountRow("الخصم", discount)
                 if (taxEnabled) AmountRow("الضريبة (${appliedTaxRate}%)", taxAmount)
