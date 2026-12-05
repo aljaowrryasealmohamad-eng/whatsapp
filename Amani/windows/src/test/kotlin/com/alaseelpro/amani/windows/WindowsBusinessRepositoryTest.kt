@@ -44,6 +44,31 @@ class WindowsBusinessRepositoryTest {
     }
 
     @Test
+    fun taxInclusivePricingExtractsVatWithoutIncreasingInvoiceTotal() {
+        if (RoleConfig.IS_BRANCH_APP) return
+        val dir = Files.createTempDirectory("amani-business-tax")
+        val originalHome = System.getProperty("user.home")
+        val db = WindowsPosDatabase.openAt(dir.resolve("main.db"))
+        try {
+            System.setProperty("user.home", dir.toString())
+            WindowsExtendedSettings.write(WindowsTaxExtras(isPriceTaxInclusive = true, sellerVatNumber = "310000000000003"))
+            db.transaction { c ->
+                c.createStatement().use { it.executeUpdate("UPDATE LocalSettingsEntity SET isTaxEnabled=1,taxRate=15 WHERE id=1") }
+            }
+            val repo = WindowsBusinessRepository(db)
+            val customerId = repo.customers().first().getValue("customerId").toString()
+            val invoiceId = repo.saveInvoice(customerId,listOf(WindowsSaleLine("خدمة",1.0,100.0)),0.0,"CASH",false)
+            val invoice = db.queryRows("SELECT total,taxAmount FROM InvoiceEntity WHERE invoiceUuid='$invoiceId'").single()
+            assertEquals(100.0,(invoice["total"] as Number).toDouble())
+            assertEquals(13.04,(invoice["taxAmount"] as Number).toDouble(),0.01)
+        } finally {
+            System.setProperty("user.home", originalHome)
+            db.close()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun receiptCannotExceedCustomerBalanceAndCreatesRcvReference() {
         if (RoleConfig.IS_BRANCH_APP) return
         val dir = Files.createTempDirectory("amani-business-receipt")
