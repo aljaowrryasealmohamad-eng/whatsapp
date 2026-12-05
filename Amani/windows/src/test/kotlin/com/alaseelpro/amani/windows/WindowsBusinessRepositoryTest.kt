@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import com.google.gson.JsonParser
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 
@@ -31,7 +32,10 @@ class WindowsBusinessRepositoryTest {
             val customer = db.queryRows("SELECT balance FROM CustomerEntity WHERE customerId='$customerId'").single()
             assertEquals(50.0, (customer["balance"] as Number).toDouble())
             assertTrue(db.queryRows("SELECT * FROM CustomerLedgerEntity WHERE ledgerId='sale-$invoiceId'").size == 1)
-            assertTrue(db.queryRows("SELECT * FROM SyncOutboxEntity WHERE entityType='INVOICE' AND entityUuid='$invoiceId'").size == 1)
+            val outbox = db.queryRows("SELECT payloadJson FROM SyncOutboxEntity WHERE entityType='INVOICE' AND entityUuid='$invoiceId'").single()
+            val payload = JsonParser.parseString(outbox["payloadJson"].toString()).asJsonObject
+            assertEquals(50.0, payload.get("total").asDouble)
+            assertTrue(payload.has("createdAt"))
             assertEquals(1, db.queryRows("SELECT nextInvoiceSeq FROM LocalSettingsEntity WHERE id=1").single()["nextInvoiceSeq"].let { (it as Number).toInt() })
         } finally {
             db.close()
