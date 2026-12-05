@@ -146,8 +146,8 @@ internal object WindowsPdfReportService {
             val footerTop = PAGE_H - 255
             g.color = gold
             g.fillRect(0, footerTop, PAGE_W, 4)
-            val qrPayload = "REF:$reportRef|DATE:${date(System.currentTimeMillis())}|STORE:$store|TYPE:$title"
-            drawQr(g, qrPayload, PAGE_W/2 - 76, footerTop + 24, 152)
+            val qrPayload = qrPayloadOverride ?: "REF:$reportRef|DATE:${date(System.currentTimeMillis())}|STORE:$store|TYPE:$title"
+            if (qrPayload.isNotBlank()) drawQr(g, qrPayload, PAGE_W/2 - 76, footerTop + 24, 152)
             drawCentered(g, "رمز التحقق المرجعي", PAGE_W/2, PAGE_H - 52, Font("Tahoma", Font.BOLD, 16), navy)
             drawRtl(g, identity["storeWebsite"]?.toString().orEmpty(), PAGE_W - 60, PAGE_H - 70, Font("Arial", Font.PLAIN, 15), muted)
             drawLtr(g, "Page $pageNumber / $pageCount", 60, PAGE_H - 70, Font("Arial", Font.PLAIN, 14), muted)
