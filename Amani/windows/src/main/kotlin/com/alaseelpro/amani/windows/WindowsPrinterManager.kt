@@ -169,7 +169,7 @@ internal object WindowsPrinterManager {
         val canvasHeight = 1600 + data.items.size * 48
         val image = BufferedImage(width, canvasHeight, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
-        var y = 48f
+        var y = 28f
         var finalY = 1
         try {
             g.color = AwtColor.WHITE
@@ -183,8 +183,8 @@ internal object WindowsPrinterManager {
             val solid = java.awt.BasicStroke(2f)
             val dashedRule = {
                 g.stroke = dashed
-                g.drawLine(pad, (y + 8f).toInt(), rightX, (y + 8f).toInt())
-                y += 26f
+                g.drawLine(pad, y.toInt(), rightX, y.toInt())
+                y += 22f
             }
             val doubleRule = {
                 g.stroke = solid
@@ -193,20 +193,20 @@ internal object WindowsPrinterManager {
                 y += 18f
             }
 
-            if (data.storeLogoPath.isNotBlank()) {
-                runCatching {
-                    val logo = ImageIO.read(File(data.storeLogoPath))
-                    if (logo != null) {
-                        val maxW = (contentWidth * 0.68f).toInt()
-                        val maxH = 124
-                        val ratio = min(maxW.toFloat() / logo.width, maxH.toFloat() / logo.height)
-                        val logoWidth = (logo.width * ratio).toInt().coerceAtLeast(1)
-                        val logoHeight = (logo.height * ratio).toInt().coerceAtLeast(1)
-                        g.drawImage(logo, (width - logoWidth) / 2, y.toInt(), logoWidth, logoHeight, null)
-                        y += logoHeight + 16f
-                        logo.flush()
-                    }
+            val logoFile = data.storeLogoPath.takeIf { it.isNotBlank() }?.let(::File)
+            if (logoFile?.isFile == true) {
+                val logo = ImageIO.read(logoFile)
+                if (logo != null) {
+                    val logoHeight = if (data.paperWidthMm == 58) 96 else 124
+                    val logoWidth = (logo.width.toFloat() * logoHeight / logo.height).toInt().coerceAtLeast(1)
+                    g.drawImage(logo, (width - logoWidth) / 2, y.toInt(), logoWidth, logoHeight, null)
+                    y += logoHeight + 30f
+                    logo.flush()
+                } else {
+                    y = 48f
                 }
+            } else {
+                y = 48f
             }
 
             drawWrapped(g, data.storeName.ifBlank { "أرجوان الخير" }, pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
@@ -219,6 +219,7 @@ internal object WindowsPrinterManager {
             drawWrapped(g, date, pad, y.toInt(), contentWidth, 19f, false, Align.CENTER)
             y += 22f
 
+            y += 10f
             dashedRule()
             drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
             y += 10f
