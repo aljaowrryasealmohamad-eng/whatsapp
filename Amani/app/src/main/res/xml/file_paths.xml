@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="shared_pdfs" path="invoices/" />\n    <cache-path name="pdf_previews" path="pdf_previews/" />
+    <cache-path name="shared_pdfs" path="invoices/" />
+    <cache-path name="pdf_previews" path="pdf_previews/" />
     <files-path name="saved_pdfs" path="invoices/" />
     <files-path name="purchase_invoices" path="purchase_invoices/" />
     <cache-path name="shared_statements" path="statements/" />
