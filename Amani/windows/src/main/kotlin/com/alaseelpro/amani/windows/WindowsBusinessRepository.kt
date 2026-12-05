@@ -683,14 +683,14 @@ internal class WindowsBusinessRepository(
             }
             "EXPENSES" -> db.queryRows("SELECT expenseRef,category,note,paymentMethod,amount,createdAt FROM expenses WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
                 it.setLong(1,from); it.setLong(2,untilExclusive)
-            }.map { listOf(it.str("expenseRef"),it.str("category"),it.str("note"),it.str("paymentMethod"),it.num("amount").toString(),it.long("createdAt").toString()) }
+            }.map { listOf(it.str("expenseRef"),it.str("category"),it.str("note"),it.str("paymentMethod"),it.num("amount").toString(),formatReportDate(it.long("createdAt"))) }
             "BALANCE" -> {
                 val s=accountingDashboard(from,untilExclusive)
                 s.entries.map { listOf(it.key,it.value.toString()) }
             }
             "VAT" -> db.queryRows("SELECT invoiceNumber,subtotal,taxRate,taxAmount,total,createdAt FROM InvoiceEntity WHERE createdAt>=? AND createdAt<? ORDER BY createdAt") {
                 it.setLong(1,from); it.setLong(2,untilExclusive)
-            }.map { listOf(it.str("invoiceNumber"),it.num("subtotal").toString(),it.num("taxRate").toString(),it.num("taxAmount").toString(),it.num("total").toString(),it.long("createdAt").toString()) }
+            }.map { listOf(it.str("invoiceNumber"),it.num("subtotal").toString(),it.num("taxRate").toString(),it.num("taxAmount").toString(),it.num("total").toString(),formatReportDate(it.long("createdAt"))) }
             else -> error("نوع التقرير غير معروف")
         }
     }
