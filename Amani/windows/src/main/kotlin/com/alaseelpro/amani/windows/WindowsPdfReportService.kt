@@ -44,7 +44,7 @@ internal object WindowsPdfReportService {
         val folder = File(System.getProperty("user.home"), "Documents/ArjwanAlkhair/Reports")
         check(folder.mkdirs() || folder.isDirectory) { "تعذر إنشاء مجلد التقارير" }
         val file = File(folder, "$reportRef.pdf")
-        val chunks = rows.ifEmpty { listOf(listOf("لا توجد بيانات ضمن الفترة المحددة")) }.chunked(27)
+        val chunks = rows.ifEmpty { listOf(listOf("لا توجد بيانات ضمن الفترة المحددة")) }.chunked(23)
         PDDocument().use { document ->
             chunks.forEachIndexed { pageIndex, pageRows ->
                 val image = renderPage(
