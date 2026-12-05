@@ -142,6 +142,48 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
                    VALUES (1, ?, '', '', '', 58, 1, 0, NULL, NULL, 1, ?)"""
             ).use { ps -> ps.setString(1, pointCode); ps.setInt(2, mainFlag); ps.executeUpdate() }
         }
+        if (!RoleConfig.IS_BRANCH_APP) {
+            val productCount = connection.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM ProductEntity").use { rs -> rs.next(); rs.getInt(1) }
+            }
+            if (productCount == 0) {
+                val now = System.currentTimeMillis()
+                listOf(
+                    Triple("ماء", "628100000001", 1.0),
+                    Triple("قهوة", "628100000002", 8.0),
+                    Triple("دفتر", "628100000003", 5.0)
+                ).forEach { (name, barcode, price) ->
+                    connection.prepareStatement(
+                        """INSERT INTO ProductEntity
+                           (productId,name,barcode,price,isActive,updatedAt,stockQty,minStockAlert,costPrice)
+                           VALUES(?,?,?,?,1,?,0,5,0)"""
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, name); ps.setString(3, barcode); ps.setDouble(4, price)
+                        ps.setLong(5, now); ps.executeUpdate()
+                    }
+                }
+            }
+            val customerCount = connection.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM CustomerEntity").use { rs -> rs.next(); rs.getInt(1) }
+            }
+            if (customerCount == 0) {
+                val now = System.currentTimeMillis()
+                listOf(
+                    Triple("عميل نقدي تجريبي", null as String?, 0.0),
+                    Triple("عميل آجل تجريبي", "0500000000", 1000.0)
+                ).forEach { (name, phone, creditLimit) ->
+                    connection.prepareStatement(
+                        """INSERT INTO CustomerEntity
+                           (customerId,name,phone,creditLimit,balance,updatedAt) VALUES(?,?,?,?,0,?)"""
+                    ).use { ps ->
+                        ps.setString(1, java.util.UUID.randomUUID().toString())
+                        ps.setString(2, name); ps.setNullableString(3, phone)
+                        ps.setDouble(4, creditLimit); ps.setLong(5, now); ps.executeUpdate()
+                    }
+                }
+            }
+        }
     }
 
     companion object {
