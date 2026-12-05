@@ -569,7 +569,8 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
             val lineTotal = item.double("lineTotal", quantity * unitCost)
             val productId = item.nullableString("productId")
             val updateSellingPrice = item.bool("updateSellingPrice", false)
-            val sellingPrice = item.double("sellingPrice", 0.0)
+            // Android DirectMainPointServer builds PurchaseItemEntity without reading sellingPrice; keep the same wire behavior.
+            val sellingPrice = 0.0
             c.prepareStatement(
                 """INSERT INTO purchase_items(itemUuid,purchaseUuid,productId,itemName,quantity,unitCost,lineTotal,updateSellingPrice,sellingPrice)
                    VALUES(?,?,?,?,?,?,?,?,?)"""
