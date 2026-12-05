@@ -250,11 +250,16 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
         )
 
         fun open(): WindowsPosDatabase {
-            Class.forName("org.sqlite.JDBC")
             val documents = Path.of(System.getProperty("user.home"), "Documents", "ArjwanAlkhair")
             Files.createDirectories(documents)
             val fileName = if (RoleConfig.IS_BRANCH_APP) "arjwan_branch.db" else "arjwan_master.db"
-            return WindowsPosDatabase(documents.resolve(fileName))
+            return openAt(documents.resolve(fileName))
+        }
+
+        internal fun openAt(file: Path): WindowsPosDatabase {
+            Class.forName("org.sqlite.JDBC")
+            Files.createDirectories(file.toAbsolutePath().parent)
+            return WindowsPosDatabase(file.toAbsolutePath())
         }
 
         private fun validateDatabase(path: Path, requireIdentity: Boolean) {
