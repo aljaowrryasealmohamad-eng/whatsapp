@@ -611,6 +611,36 @@ internal class WindowsBusinessRepository(
         )
     }
 
+    fun weeklySalesTrend(): List<Double> {
+        require(!isBranch) { "التنبؤ المالي متاح في الرئيسي فقط" }
+        val now=System.currentTimeMillis()
+        return (3 downTo 0).map { offset ->
+            val end=now-offset*7L*24*60*60*1000
+            val start=end-7L*24*60*60*1000
+            db.queryRows("SELECT COALESCE(SUM(total),0) AS value FROM InvoiceEntity WHERE createdAt>=? AND createdAt<?") {
+                it.setLong(1,start);it.setLong(2,end)
+            }.first().num("value")
+        }
+    }
+
+    fun forecastInventory(since: Long): List<Map<String,Any?>> =
+        db.queryRows(
+            """SELECT p.productId,p.name,p.stockQty,p.minStockAlert,p.costPrice,
+               COALESCE(SUM(CASE WHEN i.createdAt>=? THEN ii.quantity ELSE 0 END),0) AS soldQty,
+               MAX(CASE WHEN i.createdAt>=? THEN i.createdAt ELSE NULL END) AS lastSoldAt
+               FROM ProductEntity p
+               LEFT JOIN InvoiceItemEntity ii ON ii.productId=p.productId
+               LEFT JOIN InvoiceEntity i ON i.invoiceUuid=ii.invoiceUuid
+               WHERE p.isActive=1 GROUP BY p.productId ORDER BY p.name"""
+        ) { it.setLong(1,since);it.setLong(2,since) }
+
+    fun delayedCustomers(since: Long): List<Map<String,Any?>> =
+        db.queryRows(
+            """SELECT c.customerId,c.name,c.balance,MAX(l.createdAt) AS lastActivity
+               FROM CustomerEntity c LEFT JOIN CustomerLedgerEntity l ON l.customerId=c.customerId
+               WHERE c.balance>0 GROUP BY c.customerId HAVING lastActivity IS NULL OR lastActivity<? ORDER BY c.balance DESC"""
+        ) { it.setLong(1,since) }
+
     fun accountingArchive(from: Long, untilExclusive: Long): List<Map<String, Any?>> {
         require(!isBranch) { "الأرشيف المحاسبي متاح في الرئيسي فقط" }
         val rows = mutableListOf<Map<String, Any?>>()
