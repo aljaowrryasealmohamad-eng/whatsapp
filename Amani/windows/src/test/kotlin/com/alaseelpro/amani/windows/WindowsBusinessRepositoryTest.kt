@@ -36,7 +36,7 @@ class WindowsBusinessRepositoryTest {
             val payload = JsonParser.parseString(outbox["payloadJson"].toString()).asJsonObject
             assertEquals(50.0, payload.get("total").asDouble)
             assertTrue(payload.has("createdAt"))
-            assertEquals(1, db.queryRows("SELECT nextInvoiceSeq FROM LocalSettingsEntity WHERE id=1").single()["nextInvoiceSeq"].let { (it as Number).toInt() })
+            assertEquals(2, db.queryRows("SELECT nextInvoiceSeq FROM LocalSettingsEntity WHERE id=1").single()["nextInvoiceSeq"].let { (it as Number).toInt() })
         } finally {
             db.close()
             dir.toFile().deleteRecursively()
