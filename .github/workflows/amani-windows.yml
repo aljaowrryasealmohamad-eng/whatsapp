@@ -49,6 +49,27 @@ jobs:
           "ROOM_SCHEMA_IDENTITY_HASH=$roomHash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Extracted Room identity hash: $roomHash"
 
+          # Use Room's own generated CREATE TABLE / CREATE INDEX statements in the Windows build.
+          $ddlMatches = [regex]::Matches($allText, '(?:_db|db)\.execSQL\("((?:\\.|[^"\\])*)"\);')
+          $ddlStatements = @()
+          foreach ($ddl in $ddlMatches) {
+            $sql = $ddl.Groups[1].Value
+            if ($sql -match '^CREATE (TABLE|INDEX)') {
+              $ddlStatements += $sql
+            }
+          }
+          if ($ddlStatements.Count -lt 20) {
+            throw "Room-generated DDL extraction returned too few statements ($($ddlStatements.Count))."
+          }
+          $resourceDir = "Amani/windows/src/main/resources"
+          New-Item -ItemType Directory -Force -Path $resourceDir | Out-Null
+          [System.IO.File]::WriteAllLines(
+            "$resourceDir/room-v16-schema.sql",
+            $ddlStatements,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Write-Host "Extracted $($ddlStatements.Count) Room v16 DDL statements for Windows."
+
       - name: Run Windows channel compatibility tests
         shell: pwsh
         run: |
