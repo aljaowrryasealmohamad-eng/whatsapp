@@ -72,7 +72,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
-            packageName = if (appRole == "branchPos") "Far3ArjwanAlkhair" else "ArjwanAlkhair"
+            packageName = if (appRole == "branchPos") "ArjwanAlkhairBranch" else "ArjwanAlkhair"
             packageVersion = "1.0.0"
 
             windows {
