@@ -92,12 +92,11 @@ internal object WindowsPrinterManager {
 
     private fun renderReceipt(widthMm: Int, lines: List<String>, qrPayload: String): BufferedImage {
         val width = if (widthMm == 58) 384 else 576
-        val qr = QRCodeWriter().encode(
-            qrPayload, BarcodeFormat.QR_CODE, 180, 180,
-            mapOf(EncodeHintType.MARGIN to 1)
-        )
+        val qr = qrPayload.takeIf { it.isNotBlank() }?.let { value ->
+            QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 180, 180, mapOf(EncodeHintType.MARGIN to 1))
+        }
         val lineHeight = if (widthMm == 58) 34 else 40
-        val height = 38 + lines.size * lineHeight + 220
+        val height = 38 + lines.size * lineHeight + if (qr == null) 30 else 220
         val image = BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY)
         val g = image.createGraphics()
         try {
@@ -114,11 +113,13 @@ internal object WindowsPrinterManager {
                 g.drawString(line, x.coerceAtLeast(2), y)
                 y += lineHeight
             }
-            val qrSize = 180
-            val left = (width - qrSize) / 2
-            val top = y + 6
-            for (row in 0 until qr.height) for (col in 0 until qr.width) {
-                if (qr[col, row]) g.fillRect(left + col, top + row, 1, 1)
+            if (qr != null) {
+                val qrSize = 180
+                val left = (width - qrSize) / 2
+                val top = y + 6
+                for (row in 0 until qr.height) for (col in 0 until qr.width) {
+                    if (qr[col, row]) g.fillRect(left + col, top + row, 1, 1)
+                }
             }
         } finally {
             g.dispose()
