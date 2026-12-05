@@ -113,6 +113,9 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
             connection.autoCommit = false
             try {
                 schemaStatements().forEach { sql -> connection.createStatement().use { it.execute(sql) } }
+                connection.createStatement().use {
+                    it.execute("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
+                }
                 connection.prepareStatement(
                     "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?)"
                 ).use { ps ->
