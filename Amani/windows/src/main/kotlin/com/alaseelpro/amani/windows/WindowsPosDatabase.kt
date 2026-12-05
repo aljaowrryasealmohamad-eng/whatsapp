@@ -112,7 +112,7 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
             }
             connection.autoCommit = false
             try {
-                SCHEMA.forEach { sql -> connection.createStatement().use { it.execute(sql) } }
+                schemaStatements().forEach { sql -> connection.createStatement().use { it.execute(sql) } }
                 connection.prepareStatement(
                     "INSERT OR REPLACE INTO room_master_table (id, identity_hash) VALUES (42, ?)"
                 ).use { ps ->
@@ -188,6 +188,21 @@ internal class WindowsPosDatabase private constructor(val file: Path) : AutoClos
     }
 
     companion object {
+        private fun schemaStatements(): List<String> {
+            val generatedRoomSchema = WindowsPosDatabase::class.java.getResourceAsStream("/room-v16-schema.sql")
+            if (generatedRoomSchema != null) {
+                val statements = generatedRoomSchema.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.map(String::trim).filter { it.isNotEmpty() }.toList()
+                }
+                require(statements.any { it.contains("ProductEntity") } &&
+                    statements.any { it.contains("LocalSettingsEntity") }) {
+                    "Generated Android Room schema resource is incomplete"
+                }
+                return statements
+            }
+            return SCHEMA
+        }
+
         private val SCHEMA = listOf(
             """CREATE TABLE IF NOT EXISTS ProductEntity (
                 productId TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, barcode TEXT, price REAL NOT NULL,
