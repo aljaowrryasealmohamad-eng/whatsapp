@@ -35,6 +35,7 @@ import java.io.File
 import org.jetbrains.skia.EncodedImageFormat
 import java.nio.file.Files
 import javax.imageio.ImageIO
+import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
 import org.apache.pdfbox.pdmodel.PDPageContentStream
@@ -228,7 +229,7 @@ class WindowsVisualIntegrationTest {
                 document.save(receiptPdf)
             }
             receiptImage.flush()
-            PDDocument.load(receiptPdf).use { document ->
+            Loader.loadPDF(receiptPdf).use { document ->
                 assertEquals(1, document.numberOfPages, "Thermal receipt PDF must contain exactly one full-page receipt")
                 val page = document.getPage(0).mediaBox
                 assertTrue(kotlin.math.abs(page.width - receiptWidthPt) < 0.1f, "PDF width must match the selected thermal paper width")
