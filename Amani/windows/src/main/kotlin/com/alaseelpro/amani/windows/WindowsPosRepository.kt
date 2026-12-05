@@ -772,10 +772,10 @@ internal class WindowsPosRepository(private val database: WindowsPosDatabase) {
     }
 }
 
-private fun Map<String, Any?>.string(key: String, fallback: String = ""): String =
+internal fun Map<String, Any?>.string(key: String, fallback: String = ""): String =
     this[key]?.toString() ?: fallback
-private fun Map<String, Any?>.int(key: String): Int = (this[key] as? Number)?.toInt() ?: this[key]?.toString()?.toIntOrNull() ?: 0
-private fun Map<String, Any?>.double(key: String): Double = (this[key] as? Number)?.toDouble() ?: this[key]?.toString()?.toDoubleOrNull() ?: 0.0
+internal fun Map<String, Any?>.int(key: String): Int = (this[key] as? Number)?.toInt() ?: this[key]?.toString()?.toIntOrNull() ?: 0
+internal fun Map<String, Any?>.double(key: String): Double = (this[key] as? Number)?.toDouble() ?: this[key]?.toString()?.toDoubleOrNull() ?: 0.0
 private fun JsonObject.string(key: String, fallback: String = ""): String =
     get(key)?.takeUnless { it.isJsonNull }?.asString ?: fallback
 private fun JsonObject.requiredString(key: String): String =
