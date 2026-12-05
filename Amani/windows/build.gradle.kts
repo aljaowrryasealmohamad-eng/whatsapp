@@ -76,7 +76,7 @@ compose.desktop {
             packageVersion = "1.0.0"
 
             windows {
-                menuGroup = if (appRole == "branchPos") "فرع أرجوان الخير" else "أرجوان الخير"
+                menuGroup = if (appRole == "branchPos") "ArjwanAlkhairBranch" else "ArjwanAlkhair"
                 shortcut = true
             }
         }
