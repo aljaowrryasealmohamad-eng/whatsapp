@@ -503,7 +503,7 @@ internal class WindowsBusinessRepository(
         val now = invoice.long("createdAt")
         val qrEnabled = s.int("showQr") != 0
         val taxQr = if (!qrEnabled) "" else if (taxEnabled) {
-            require(extras.sellerVatNumber.matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل طباعة فاتورة ZATCA" }
+            require(extras.sellerVatNumber.trim().matches(Regex("\\d{15}"))) { "أدخل الرقم الضريبي السعودي الصحيح (15 رقماً) قبل طباعة فاتورة ZATCA" }
             WindowsPrinterManager.zatcaTlvBase64(
                 s.str("storeName"), extras.sellerVatNumber,
                 java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneOffset.UTC)),
