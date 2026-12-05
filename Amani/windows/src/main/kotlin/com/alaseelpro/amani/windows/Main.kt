@@ -138,6 +138,7 @@ private fun DesktopApp(
             val scope = rememberCoroutineScope()
             val business = remember(database) { WindowsBusinessRepository(database) }
             var selected by remember { mutableStateOf(DesktopSection.HOME) }
+            var showLocalBot by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf("جاهز") }
             var serverRunning by remember { mutableStateOf(false) }
             var isPaired by remember {
@@ -227,8 +228,14 @@ private fun DesktopApp(
                     Modifier.fillMaxSize().padding(26.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    Text(selected.title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color(0xFF17243A))
-                    Text(selected.subtitle, color = Color(0xFF68758A), fontSize = 14.sp)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(selected.title, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color(0xFF17243A))
+                            Text(selected.subtitle, color = Color(0xFF68758A), fontSize = 14.sp)
+                        }
+                        Button(onClick = { showLocalBot = true }) { Text("المساعد المحلي") }
+                    }
+                    if (showLocalBot) LocalErpBotDialog(business) { showLocalBot = false }
                     when (selected) {
                         DesktopSection.HOME -> HomeDashboard(
                             repository = repository,
