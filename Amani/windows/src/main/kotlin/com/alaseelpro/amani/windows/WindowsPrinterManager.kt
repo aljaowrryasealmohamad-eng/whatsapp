@@ -208,7 +208,7 @@ internal object WindowsPrinterManager {
             y += 28f
             if (data.storeAddress.isNotBlank()) drawWrapped(g, data.storeAddress, pad, y.toInt(), contentWidth, 20f, false, Align.CENTER)
             y += 22f
-            if (data.storePhone.isNotBlank()) drawWrapped(g, "هاتف المتجر: \${data.storePhone}", pad, y.toInt(), contentWidth, 21f, false, Align.CENTER)
+            if (data.storePhone.isNotBlank()) drawWrapped(g, "هاتف المتجر: ${data.storePhone}", pad, y.toInt(), contentWidth, 21f, false, Align.CENTER)
             y += 22f
             val date = SimpleDateFormat("yyyy/MM/dd hh:mma", Locale.US).format(Date(data.createdAt))
             drawWrapped(g, date, pad, y.toInt(), contentWidth, 19f, false, Align.CENTER)
@@ -217,19 +217,20 @@ internal object WindowsPrinterManager {
             g.stroke = dashed
             g.drawLine(pad, y.toInt(), rightX, y.toInt())
             y += 20f
-            drawWrapped(g, "فاتورة #\${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
+            drawWrapped(g, "فاتورة #${data.invoiceNumber}", pad, y.toInt(), contentWidth, 26f, true, Align.CENTER)
             y += 26f
             g.stroke = dashed
             g.drawLine(pad, y.toInt(), rightX, y.toInt())
             y += 22f
 
-            drawWrapped(g, "العميل: \${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            drawWrapped(g, "العميل: ${data.customerName}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
-            drawWrapped(g, "الجوال: \${data.customerPhone?.takeIf { it.isNotBlank() } ?: "—"}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            val customerPhone = data.customerPhone?.takeIf { it.isNotBlank() } ?: "—"
+            drawWrapped(g, "الجوال: $customerPhone", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
-            drawWrapped(g, "النقطة: \${data.pointCode}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            drawWrapped(g, "النقطة: ${data.pointCode}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
-            drawWrapped(g, "طريقة الدفع: \${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
+            drawWrapped(g, "طريقة الدفع: ${paymentLabel(data.paymentMethod)}", pad, y.toInt(), contentWidth, 18f, true, Align.RIGHT)
             y += 24f
 
             g.stroke = dashed
@@ -272,7 +273,7 @@ internal object WindowsPrinterManager {
             y += drawAmount(g, "المجموع الفرعي", data.subtotal, pad, rightX, y.toInt(), false)
             if (data.taxEnabled) {
                 y += drawAmount(g, "قبل الضريبة", data.beforeTax, pad, rightX, y.toInt(), false)
-                y += drawAmount(g, "ضريبة القيمة المضافة (\${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y.toInt(), false)
+                y += drawAmount(g, "ضريبة القيمة المضافة (${number(data.taxRate)}%)", data.taxAmount, pad, rightX, y.toInt(), false)
             }
             doubleRule()
             y += drawAmount(g, "الإجمالي", data.total, pad, rightX, y.toInt(), true) + 7
