@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.alaseelpro.amani.data.backup.DatabaseBackupManager
-import com.alaseelpro.amani.data.local.*
+import com.alaseelpro.amani.data.local.*\nimport com.alaseelpro.amani.util.InvoicePdfHelper\nimport com.alaseelpro.amani.util.InvoiceWithItems
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +36,7 @@ import java.util.Date
 import java.util.Locale
 
 private data class AccountingArchiveRow(val type: String, val reference: String, val title: String,
-    val method: String, val amount: Double, val date: Long, val reportRef: String? = null, val details: List<String> = emptyList(), val attachmentPath: String? = null)
+    val method: String, val amount: Double, val date: Long, val reportRef: String? = null, val details: List<String> = emptyList(), val attachmentPath: String? = null, val invoiceEntity: InvoiceEntity? = null, val invoiceItems: List<InvoiceItemEntity> = emptyList())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,7 +87,7 @@ fun AccountingScreen() {
                     val lines = invoiceItems[invoice.invoiceUuid].orEmpty().map { "الصنف: ${it.itemName} | الكمية: ${it.quantity} | السعر: ${it.unitPrice} | الإجمالي: ${it.lineTotal}" }
                     add(AccountingArchiveRow("SALES", "INV-" + invoice.invoiceNumber, invoice.customerName, invoice.paymentMethod,
                         invoice.total, invoice.createdAt, details = listOf("العميل: ${invoice.customerName}", "الجوال: ${invoice.customerPhone.orEmpty()}",
-                            "الفرع: ${invoice.pointCode}", "الخصم: ${invoice.discount}", "الضريبة: ${invoice.taxAmount}") + lines))
+                            "الفرع: ${invoice.pointCode}", "الخصم: ${invoice.discount}", "الضريبة: ${invoice.taxAmount}") + lines, invoiceEntity = invoice, invoiceItems = invoiceItems[invoice.invoiceUuid].orEmpty()))
                 }
                 purchases.forEach { purchase ->
                     val lines = dao.getPurchaseItems(purchase.purchaseUuid).map { "الصنف: ${it.itemName} | الكمية: ${it.quantity} | التكلفة: ${it.unitCost} | الإجمالي: ${it.lineTotal}" }
@@ -192,6 +192,12 @@ fun AccountingScreen() {
                     if (row.type == "REPORT" && row.reportRef != null) {
                         val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + row.reportRef + ".pdf")
                         if (pdf.exists()) previewPdf = pdf else message = "ملف التقرير غير موجود"
+                    } else if (row.type == "SALES" && row.invoiceEntity != null) {
+                        val currentSettings = settings
+                        if (currentSettings == null) message = "إعدادات المتجر غير جاهزة"
+                        else runCatching {
+                            InvoicePdfHelper.createInvoicePdfFile(context, InvoiceWithItems(row.invoiceEntity, row.invoiceItems), currentSettings)
+                        }.onSuccess { previewPdf = it }.onFailure { message = it.localizedMessage ?: "تعذرت معاينة فاتورة المبيعات" }
                     } else {
                         runCatching { ArchiveRecordPdfHelper.create(context, archiveTypeLabel(row.type), row.reference, row.date,
                             row.details.ifEmpty { listOf(row.title, "طريقة الدفع: ${row.method}") }, row.amount, row.attachmentPath) }
