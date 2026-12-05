@@ -1,7 +1,11 @@
 package com.alaseelpro.amani
 
 import android.content.Context
-import android.content.Intent\nimport android.content.ContentValues\nimport android.os.Build\nimport android.provider.MediaStore\nimport android.widget.Toast
+import android.content.Intent
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
