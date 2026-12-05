@@ -13,10 +13,6 @@ require(appRole == "mainHub" || appRole == "branchPos") {
 }
 val roomSchemaIdentityHash = providers.gradleProperty("roomSchemaIdentityHash").orElse("").get()
 
-repositories {
-    google()
-    mavenCentral()
-}
 
 val generatedRoleDir = layout.buildDirectory.dir("generated/role/kotlin")
 val generateRoleConfig by tasks.registering {
