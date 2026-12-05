@@ -1,0 +1,38 @@
+name: Amani Windows desktop build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - amani/windows-desktop
+    paths:
+      - "Amani/windows/**"
+      - ".github/workflows/amani-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build Windows EXE
+        shell: pwsh
+        run: .\Amani\gradlew.bat -p Amani\windows --no-daemon clean packageDistributionForCurrentOS
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: arjwan-alkhair-windows-exe
+          path: Amani/windows/build/compose/binaries/main/exe/*.exe
+          if-no-files-found: error
+          retention-days: 30
