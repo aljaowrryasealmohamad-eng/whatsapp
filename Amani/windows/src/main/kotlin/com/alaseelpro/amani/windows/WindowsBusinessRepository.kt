@@ -44,6 +44,7 @@ internal class WindowsBusinessRepository(
                (?='' OR name LIKE '%'||?||'%' OR COALESCE(barcode,'') LIKE '%'||?||'%')
                ORDER BY name COLLATE NOCASE"""
         ) { ps -> ps.setString(1, query.trim()); ps.setString(2, query.trim()); ps.setString(3, query.trim()) }
+            .let { rows -> if (isBranch && !canSeeCost()) rows.map { it + mapOf("costPrice" to 0.0) } else rows }
 
     fun customers(query: String = ""): List<Map<String, Any?>> =
         db.queryRows(
@@ -61,13 +62,15 @@ internal class WindowsBusinessRepository(
         else db.queryRows("SELECT * FROM InvoiceEntity WHERE customerId=? ORDER BY createdAt DESC") { it.setString(1, customerId) }
 
     fun suppliers(): List<Map<String, Any?>> =
-        db.queryRows("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE")
+        if (canSeeCost()) db.queryRows("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE") else emptyList()
 
     fun purchases(): List<Map<String, Any?>> =
-        db.queryRows("SELECT * FROM purchases ORDER BY createdAt DESC")
+        if (canSeeCost()) db.queryRows("SELECT * FROM purchases ORDER BY createdAt DESC") else emptyList()
 
-    fun purchaseItems(purchaseUuid: String): List<Map<String, Any?>> =
-        db.queryRows("SELECT * FROM purchase_items WHERE purchaseUuid=? ORDER BY rowid") { it.setString(1,purchaseUuid) }
+    fun purchaseItems(purchaseUuid: String): List<Map<String, Any?>> {
+        ensurePurchasesPermission()
+        return db.queryRows("SELECT * FROM purchase_items WHERE purchaseUuid=? ORDER BY rowid") { it.setString(1,purchaseUuid) }
+    }
 
     fun supplierLedger(supplierId: String): List<Map<String, Any?>> =
         db.queryRows("SELECT * FROM supplier_ledger WHERE supplierId=? ORDER BY createdAt,ledgerId") {
