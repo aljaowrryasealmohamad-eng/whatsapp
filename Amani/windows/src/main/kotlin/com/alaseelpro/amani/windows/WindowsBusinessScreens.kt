@@ -345,6 +345,7 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
     var showProductDialog by remember { mutableStateOf(false) }
     var showSupplierDialog by remember { mutableStateOf(false) }
     var showPurchaseDialog by remember { mutableStateOf(false) }
+    var paymentSupplier by remember { mutableStateOf<Map<String,Any?>?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(tab == "المخزون والأصناف", { tab = "المخزون والأصناف" }, label = { Text("المخزون والأصناف") })
@@ -384,6 +385,14 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                     Column(Modifier.padding(12.dp)) {
                         Text(s["name"].toString(), fontWeight = FontWeight.Bold)
                         Text("الرصيد المستحق: ${businessMoney((s["balanceOwed"] as Number).toDouble())}", color = muted)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick={ paymentSupplier=s }) { Text("سند صرف") }
+                            TextButton(onClick={
+                                runCatching { business.createSupplierStatementPdf(s["supplierId"].toString()) }
+                                    .onSuccess { onStatus("تم حفظ كشف المورد A4: ${it.absolutePath}") }
+                                    .onFailure { onStatus(it.message ?: "تعذر إنشاء كشف المورد") }
+                            }) { Text("كشف حساب PDF") }
+                        }
                     }
                 }
             }
@@ -417,6 +426,15 @@ internal fun InventoryAndPurchasesScreen(business: WindowsBusinessRepository, on
                 .onFailure { onStatus(it.message ?: "تعذر حفظ المورد") }
         }
     )
+    paymentSupplier?.let { supplier -> SupplierPaymentDialog(
+        supplierName=supplier["name"].toString(),
+        onDismiss={paymentSupplier=null},
+        onSave={amount,method,note->
+            runCatching { business.paySupplier(supplier["supplierId"].toString(),amount,method,note) }
+                .onSuccess { revision++; paymentSupplier=null; onStatus("تم تسجيل سند الصرف $it") }
+                .onFailure { onStatus(it.message ?: "تعذر تسجيل سند الصرف") }
+        }
+    ) }
     if (showPurchaseDialog) PurchaseEditorDialog(
         products = products,
         suppliers = suppliers,
