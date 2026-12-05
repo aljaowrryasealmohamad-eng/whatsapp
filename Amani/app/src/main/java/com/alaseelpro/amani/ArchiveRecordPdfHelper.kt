@@ -67,7 +67,7 @@ object ArchiveRecordPdfHelper {
             val attachment = File(context.filesDir, relative)
             if (attachment.isFile) {
                 BitmapFactory.decodeFile(attachment.absolutePath)?.let { bitmap ->
-                    val bounds = RectF(100f, 530f, 495f, 760f)
+                    val bounds = RectF(100f, 520f, 495f, 690f)
                     val src = Rect(0, 0, bitmap.width, bitmap.height)
                     val scale = minOf(bounds.width() / bitmap.width, bounds.height() / bitmap.height)
                     val w = bitmap.width * scale
