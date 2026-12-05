@@ -272,6 +272,9 @@ internal class WindowsBusinessRepository(
         val id = productId ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         db.transaction { c ->
+            val effectiveCost = if (isBranch && !canSeeCost()) {
+                if (productId == null) 0.0 else c.one("SELECT costPrice FROM ProductEntity WHERE productId=?", productId)?.num("costPrice") ?: 0.0
+            } else costPrice
             c.prepareStatement(
                 """INSERT INTO ProductEntity(productId,name,barcode,price,isActive,updatedAt,stockQty,minStockAlert,costPrice)
                    VALUES(?,?,?,?,1,?,?,?,?) ON CONFLICT(productId) DO UPDATE SET name=excluded.name,
@@ -279,7 +282,7 @@ internal class WindowsBusinessRepository(
                    stockQty=excluded.stockQty,minStockAlert=excluded.minStockAlert,costPrice=excluded.costPrice"""
             ).use { ps ->
                 ps.setString(1,id); ps.setString(2,name.trim()); ps.nullable(3,barcode); ps.setDouble(4,sellingPrice)
-                ps.setLong(5,now); ps.setInt(6,stockQty); ps.setInt(7,minStockAlert); ps.setDouble(8,costPrice)
+                ps.setLong(5,now); ps.setInt(6,stockQty); ps.setInt(7,minStockAlert); ps.setDouble(8,effectiveCost)
                 ps.executeUpdate()
             }
         }
@@ -680,18 +683,18 @@ internal class WindowsBusinessRepository(
         ensurePurchasesPermission()
         val supplier = db.queryRows("SELECT * FROM suppliers WHERE supplierId=?") { it.setString(1,supplierId) }.singleOrNull()
             ?: error("المورد غير موجود")
-        val purchases = db.queryRows("SELECT purchaseNumber AS reference,createdAt AS date,paymentMethod AS method,total AS creditForSupplier,0.0 AS paidToSupplier FROM purchases WHERE supplierId=?") { it.setString(1,supplierId) }
-        val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,'صرف' AS method,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=?") { it.setString(1,supplierId) }
+        val purchases = db.queryRows("SELECT purchaseNumber AS reference,createdAt AS date,paymentMethod AS method,total AS invoiceTotal,CASE WHEN paymentMethod='CREDIT' THEN total ELSE 0 END AS creditForSupplier,0.0 AS paidToSupplier FROM purchases WHERE supplierId=?") { it.setString(1,supplierId) }
+        val ledger = db.queryRows("SELECT ledgerId AS reference,createdAt AS date,description AS method,0.0 AS invoiceTotal,creditForSupplier,paidToSupplier FROM supplier_ledger WHERE supplierId=? AND paidToSupplier>0") { it.setString(1,supplierId) }
         val events = (purchases + ledger).sortedBy { (it["date"] as? Number)?.toLong() ?: 0L }
         var balance=0.0
         val rows=events.map { row ->
             balance += row.num("creditForSupplier") - row.num("paidToSupplier")
             listOf(row.str("reference"),row.str("method"),
                 java.text.SimpleDateFormat("yyyy/MM/dd",java.util.Locale.US).format(java.util.Date(row.long("date"))),
-                row.num("creditForSupplier").toString(),row.num("paidToSupplier").toString(),balance.toString())
+                row.num("invoiceTotal").toString(),row.num("paidToSupplier").toString(),balance.toString())
         }
         return WindowsPdfReportService.createStatement(
-            "كشف حساب مورد",listOf("المرجع","النوع","التاريخ","مشتريات/مدين","مدفوع","الرصيد"),
+            "كشف حساب مورد",listOf("المرجع","النوع","التاريخ","إجمالي الفاتورة","مدفوع","الرصيد"),
             rows,settings(),supplier.str("name")
         )
     }
