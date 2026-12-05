@@ -16,7 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit\nimport androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.Icon
@@ -57,7 +58,8 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
     var selectedForPayment by remember { mutableStateOf<SupplierEntity?>(null) }
     var selectedForStatement by remember { mutableStateOf<SupplierEntity?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
-    var previewInvoiceImagePath by remember { mutableStateOf<String?>(null) }\n    var previewPdf by remember { mutableStateOf<File?>(null) }
+    var previewInvoiceImagePath by remember { mutableStateOf<String?>(null) }
+    var previewPdf by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
     val owed = suppliers.sumOf { it.balanceOwed }
     val totalPurchases = purchases.sumOf { it.purchase.total }
@@ -149,7 +151,9 @@ fun PurchasesSuppliersScreen(viewModel: PosViewModel) {
         feedback?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
     }
 
-    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }\n\n    previewInvoiceImagePath?.let { imagePath ->
+    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }
+
+    previewInvoiceImagePath?.let { imagePath ->
         val imageFile = remember(imagePath) { File(context.filesDir, imagePath) }
         val bitmap = remember(imagePath) { BitmapFactory.decodeFile(imageFile.absolutePath) }
         AlertDialog(onDismissRequest = { previewInvoiceImagePath = null }, title = { Text("صورة فاتورة المورد") },
