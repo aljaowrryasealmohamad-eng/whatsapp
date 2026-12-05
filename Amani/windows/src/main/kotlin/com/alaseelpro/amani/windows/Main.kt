@@ -94,36 +94,34 @@ fun main() = application {
 @Composable
 private fun DesktopRoot() {
     val databaseResult = remember { runCatching { WindowsPosDatabase.open() } }
-    databaseResult.fold(
-        onSuccess = { database ->
-            val repository = remember(database) { WindowsPosRepository(database) }
-            val scope = rememberCoroutineScope()
-            val server = remember(repository) { WindowsDirectMainPointServer(repository, scope) }
-            val branchSync = remember(repository) { WindowsBranchSyncService(repository, scope) }
-            DisposableEffect(database, server, branchSync) {
-                onDispose {
-                    server.stop()
-                    branchSync.stop()
-                    database.close()
-                }
-            }
-            DesktopApp(repository, database, server, branchSync)
-        },
-        onFailure = { error ->
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("تعذر فتح قاعدة البيانات المتوافقة", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text(error.message ?: error.toString(), color = Color(0xFFB42318))
-                        Text(
-                            "يجب بناء التطبيق من Workflow الذي يستخرج بصمة Room v16 مباشرة من كود Android. لم يتم إنشاء قاعدة بديلة غير متوافقة.",
-                            color = Color(0xFF526078)
-                        )
-                    }
+    val database = databaseResult.getOrNull()
+    if (database == null) {
+        MaterialTheme(colorScheme = lightColorScheme()) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("تعذر فتح قاعدة البيانات المتوافقة", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text(databaseResult.exceptionOrNull()?.message ?: "خطأ غير معروف", color = Color(0xFFB42318))
+                    Text(
+                        "يجب بناء التطبيق من Workflow الذي يستخرج بصمة Room v16 مباشرة من كود Android. لم يتم إنشاء قاعدة بديلة غير متوافقة.",
+                        color = Color(0xFF526078)
+                    )
                 }
             }
         }
-    )
+    } else {
+        val repository = remember(database) { WindowsPosRepository(database) }
+        val scope = rememberCoroutineScope()
+        val server = remember(repository) { WindowsDirectMainPointServer(repository, scope) }
+        val branchSync = remember(repository) { WindowsBranchSyncService(repository, scope) }
+        DisposableEffect(database, server, branchSync) {
+            onDispose {
+                server.stop()
+                branchSync.stop()
+                database.close()
+            }
+        }
+        DesktopApp(repository, database, server, branchSync)
+    }
 }
 
 @Composable
@@ -135,6 +133,7 @@ private fun DesktopApp(
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme()) {
+            val scope = rememberCoroutineScope()
             var selected by remember { mutableStateOf(DesktopSection.HOME) }
             var status by remember { mutableStateOf("جاهز") }
             var serverRunning by remember { mutableStateOf(false) }
@@ -149,9 +148,7 @@ private fun DesktopApp(
             LaunchedEffect(isPaired) {
                 if (RoleConfig.IS_BRANCH_APP && isPaired) {
                     branchSync.start()
-                    runCatching { branchSync.syncOnce() }
-                        .onSuccess { status = "تمت المزامنة الأولى بنجاح" }
-                        .onFailure { status = "تعذرت المزامنة الأولى: ${it.message}" }
+                    status = "بدأت المزامنة التلقائية كل 30 ثانية"
                 }
             }
 
@@ -214,14 +211,12 @@ private fun DesktopApp(
                             },
                             onSync = {
                                 status = "جارٍ تنفيذ المزامنة..."
-                                kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
-                                    val result = runCatching { branchSync.syncOnce() }
-                                    withContext(Dispatchers.Main) {
-                                        status = result.fold(
-                                            { "اكتملت المزامنة بنجاح" },
-                                            { "فشلت المزامنة: ${it.message}" }
-                                        )
-                                    }
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runCatching { branchSync.syncOnce() } }
+                                    status = result.fold(
+                                        { "اكتملت المزامنة بنجاح" },
+                                        { "فشلت المزامنة: ${it.message}" }
+                                    )
                                 }
                             },
                             isPaired = isPaired
