@@ -145,6 +145,17 @@ private fun DesktopApp(
                 )
             }
 
+            LaunchedEffect(Unit) {
+                if (!RoleConfig.IS_BRANCH_APP &&
+                    repository.currentChannelId().isNotBlank() &&
+                    repository.settings()["directServerEnabled"].asIntValue() == 1
+                ) {
+                    runCatching { server.start() }
+                        .onSuccess { status = it; serverRunning = true }
+                        .onFailure { status = "تعذر تشغيل الخادم تلقائياً: ${it.message}" }
+                }
+            }
+
             LaunchedEffect(isPaired) {
                 if (RoleConfig.IS_BRANCH_APP && isPaired) {
                     branchSync.start()
@@ -252,7 +263,6 @@ private fun HomeDashboard(
     onSync: () -> Unit,
     isPaired: Boolean
 ) {
-    val products = remember { repository.settings()["pointCode"] }
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
             SummaryCard("النقطة الحالية", repository.pointCode(), "رمز نقطة البيع", Modifier.weight(1f))
@@ -344,7 +354,9 @@ private fun SettingsScreen(
                                 require(endpoint.startsWith("http://") || endpoint.startsWith("https://"))
                                 repository.configureMainChannel(endpoint)
                                 channelId = repository.currentChannelId()
-                                localMessage = "تم إنشاء قناة جديدة وحفظ مفتاحها ورمز النقل"
+                                runCatching { server.start() }
+                                    .onSuccess { onServerRunning(true); localMessage = "تم إنشاء القناة وتشغيل الخادم — $it" }
+                                    .onFailure { localMessage = "تم إنشاء القناة، لكن تعذر تشغيل الخادم: ${it.message}" }
                             }.onFailure { localMessage = "تعذر إنشاء القناة: ${it.message}" }
                         }) { Text("إنشاء قناة رئيسية جديدة") }
                     } else {
