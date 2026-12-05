@@ -799,10 +799,10 @@ internal class WindowsBusinessRepository(
         )
     }
 
-    fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double) {
+    fun recordIssuedReport(reportRef: String, reportType: String, title: String, from: Long, to: Long, summaryAmount: Double, branchFilter: String = "ALL") {
         require(!isBranch) { "إصدار التقارير متاح في الرئيسي فقط" }
         val now = System.currentTimeMillis()
-        val point = settings().str("pointCode")
+        val point = branchFilter
         db.transaction { c ->
             c.prepareStatement(
                 """INSERT INTO issued_reports(reportRef,reportType,title,branchFilter,dateFromMs,dateToMs,summaryAmount,issuedAt)
