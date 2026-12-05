@@ -3,6 +3,8 @@ package com.alaseelpro.amani.windows
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -13,6 +15,7 @@ internal class WindowsBranchSyncService(
     private val scope: CoroutineScope
 ) {
     @Volatile private var syncJob: Job? = null
+    private val syncMutex = Mutex()
     @Volatile var lastStatus: String = "لم تبدأ المزامنة"
         private set
 
@@ -32,7 +35,8 @@ internal class WindowsBranchSyncService(
         syncJob = null
     }
 
-    suspend fun syncOnce() = withContext(Dispatchers.IO) {
+    suspend fun syncOnce() = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
         val settings = repository.settings()
         require(settings.intValue("isMainPoint") == 0) { "هذه النسخة ليست فرعاً" }
         val pointCode = settings.stringValue("pointCode")
@@ -77,6 +81,7 @@ internal class WindowsBranchSyncService(
             repository.markOutboxSynced(batch.map { it.first })
         }
         lastStatus = "المزامنة ناجحة — ${System.currentTimeMillis()}"
+        }
     }
 }
 
