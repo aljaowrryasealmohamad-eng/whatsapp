@@ -790,8 +790,15 @@ private fun JsonObject.int(key: String, fallback: Int): Int =
     get(key)?.takeUnless { it.isJsonNull }?.asInt ?: fallback
 private fun JsonObject.long(key: String, fallback: Long): Long =
     get(key)?.takeUnless { it.isJsonNull }?.asLong ?: fallback
-private fun JsonObject.bool(key: String, fallback: Boolean): Boolean =
-    get(key)?.takeUnless { it.isJsonNull }?.asBoolean ?: fallback
+private fun JsonObject.bool(key: String, fallback: Boolean): Boolean {
+    val value = get(key)?.takeUnless { it.isJsonNull } ?: return fallback
+    if (!value.isJsonPrimitive) return fallback
+    return when (value.asJsonPrimitive.asString.trim().lowercase()) {
+        "true", "1" -> true
+        "false", "0" -> false
+        else -> value.asJsonPrimitive.asString.trim().toDoubleOrNull()?.let { it != 0.0 } ?: fallback
+    }
+}
 private fun JsonObject.array(key: String): JsonArray =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
 private fun java.sql.PreparedStatement.setNullableString(index: Int, value: String?) {
