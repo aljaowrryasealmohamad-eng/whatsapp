@@ -97,11 +97,15 @@ jobs:
           .\\Amani\\gradlew.bat -p Amani\\windows --no-daemon -PappRole=mainHub "-ProomSchemaIdentityHash=$env:ROOM_SCHEMA_IDENTITY_HASH" test --tests "com.alaseelpro.amani.windows.WindowsVisualIntegrationTest"
           $receipt = Join-Path $output "windows_receipt_preview.png"
           $report = Join-Path $output "windows_sales_report.pdf"
+          $receiptPdf = Join-Path $output "windows_receipt_preview.pdf"
           if (-not (Test-Path $receipt) -or (Get-Item $receipt).Length -lt 1000) {
             throw "Arabic thermal receipt preview PNG was not generated."
           }
           if (-not (Test-Path $report) -or (Get-Item $report).Length -lt 1000) {
             throw "Royal sales report PDF was not generated."
+          }
+          if (-not (Test-Path $receiptPdf) -or (Get-Item $receiptPdf).Length -lt 1000) {
+            throw "Full-size thermal receipt PDF was not generated."
           }
           $uiShots = @("ui_pos_screen.png","ui_customers_screen.png","ui_inventory_purchases_screen.png","ui_accounting_screen.png")
           foreach ($shot in $uiShots) {
