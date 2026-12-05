@@ -39,7 +39,7 @@ object AccountingReportPdfHelper {
     private val profitGreen = Color.rgb(0x15, 0x80, 0x3D)
     private val rowAlt = Color.rgb(0xF8, 0xFA, 0xFC)
 
-    suspend fun save(context: Context, dao: PosDao, type: String, fromMs: Long, toMs: Long, branch: String): File =
+    suspend fun save(context: Context, dao: PosDao, type: String, fromMs: Long, toMs: Long, branch: String, previewOnly: Boolean = false): File =
         withContext(Dispatchers.IO) {
             require(type in setOf("SALES", "PURCHASES", "DEBTS", "EXPENSES", "BALANCE", "VAT"))
             require(fromMs <= toMs)
@@ -82,7 +82,7 @@ object AccountingReportPdfHelper {
                 "BALANCE" -> snapshot.assets
                 else -> snapshot.vatCollected
             }
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports")
+            val dir = if (previewOnly) File(context.cacheDir, "pdf_previews") else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports")
             check(dir.exists() || dir.mkdirs()) { "تعذر إنشاء مجلد Downloads/AmaniReports" }
             val target = File(dir, reportRef + ".pdf")
             val document = PdfDocument()
