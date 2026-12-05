@@ -58,6 +58,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
     var fromText by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1).toString()) }
     var toText by remember { mutableStateOf(LocalDate.now().toString()) }
     var showExpense by remember { mutableStateOf(false) }
+    var lastReportFile by remember { mutableStateOf<java.io.File?>(null) }
     var archiveType by remember { mutableStateOf("ALL") }
     var archiveMethod by remember { mutableStateOf("ALL") }
     var archiveSearch by remember { mutableStateOf("") }
@@ -170,6 +171,15 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                         OutlinedTextField(toText,{toText=it},Modifier.fillMaxWidth(),label={Text("إلى تاريخ (YYYY-MM-DD)")},singleLine=true)
                     }
                 }
+                lastReportFile?.let { file ->
+                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFEAF1FA)),modifier=Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(10.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(file.name,Modifier.weight(1f),fontSize=12.sp)
+                            TextButton(onClick={runCatching{WindowsPrinterManager.printPdf(file)}.onSuccess{onStatus("تم إرسال التقرير إلى طابعة Windows")}.onFailure{onStatus(it.message?:"فشلت الطباعة")}}){Text("طباعة PDF")}
+                            TextButton(onClick={runCatching{WindowsPrinterManager.openPdfFolder(file)}.onFailure{onStatus(it.message?:"تعذر فتح المجلد")}}){Text("فتح المجلد")}
+                        }
+                    }
+                }
                 val reportTypes=listOf(
                     Triple("SALES","تقرير المبيعات",listOf("رقم الفاتورة","العميل","الدفع","قبل الضريبة","الخصم","الضريبة","الإجمالي","التاريخ")),
                     Triple("PURCHASES","تقرير المشتريات",listOf("رقم الفاتورة","المورد","الدفع","قبل الخصم","الخصم","الإجمالي","التاريخ")),
@@ -190,7 +200,7 @@ internal fun AccountingScreen(business: WindowsBusinessRepository, onStatus: (St
                                     business.recordIssuedReport(file.nameWithoutExtension,type,title,from,to-1,
                                         when(type){"SALES"->dashboard["sales"]?:0.0;"PURCHASES"->dashboard["purchases"]?:0.0;"EXPENSES"->dashboard["expenses"]?:0.0;else->0.0})
                                     file
-                                }.onSuccess { onStatus("تم حفظ التقرير: ${it.absolutePath}") }
+                                }.onSuccess { lastReportFile=it; onStatus("تم حفظ التقرير: ${it.absolutePath}") }
                                     .onFailure { onStatus(it.message?: "تعذر إنشاء التقرير") }
                             }){Text("حفظ PDF")}
                         }
