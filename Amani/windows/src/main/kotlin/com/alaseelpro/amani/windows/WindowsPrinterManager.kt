@@ -169,6 +169,7 @@ internal object WindowsPrinterManager {
         val image = BufferedImage(width, 6000, BufferedImage.TYPE_BYTE_BINARY)
         val g = image.createGraphics()
         var y = 28
+        var finalY = 1
         try {
             g.color = AwtColor.WHITE
             g.fillRect(0, 0, width, image.height)
@@ -283,7 +284,7 @@ internal object WindowsPrinterManager {
             if (data.footerText.isNotBlank()) {
                 y += drawWrapped(g, data.footerText, pad, y, contentWidth, 19f, false, Align.CENTER)
             }
-            val finalY = y + 24
+            finalY = y + 24
         } finally {
             g.dispose()
         }
