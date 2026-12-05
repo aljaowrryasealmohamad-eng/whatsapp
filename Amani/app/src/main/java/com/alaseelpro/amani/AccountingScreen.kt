@@ -35,7 +35,7 @@ import java.util.Date
 import java.util.Locale
 
 private data class AccountingArchiveRow(val type: String, val reference: String, val title: String,
-    val method: String, val amount: Double, val date: Long, val reportRef: String? = null)
+    val method: String, val amount: Double, val date: Long, val reportRef: String? = null, val details: List<String> = emptyList(), val attachmentPath: String? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,7 +58,7 @@ fun AccountingScreen() {
     var busy by remember { mutableStateOf(false) }
     var archiveType by rememberSaveable { mutableStateOf("ALL") }
     var archivePayment by rememberSaveable { mutableStateOf("ALL") }
-    var archiveSearch by rememberSaveable { mutableStateOf("") }
+    var archiveSearch by rememberSaveable { mutableStateOf("") }\n    var previewPdf by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(Unit) { branchCodes = withContext(Dispatchers.IO) { dao.getAllBranchesOnce().map { it.pointCode }.distinct().sorted() } }
     LaunchedEffect(fromMs, toMs, branch) {
@@ -79,13 +79,32 @@ fun AccountingScreen() {
             val customers = dao.getAllCustomerLedgerOnce().filter { it.createdAt >= fromMs && it.createdAt < toMs }
             val suppliers = dao.getAllSupplierLedgerOnce().filter { it.createdAt >= fromMs && it.createdAt < toMs }
             val issued = dao.getAllIssuedReportsOnce().filter { it.issuedAt >= fromMs && it.issuedAt < toMs }
+            val invoiceItems = dao.getAllInvoiceItemsOnce().groupBy { it.invoiceUuid }
             buildList {
-                invoices.forEach { add(AccountingArchiveRow("SALES", "INV-" + it.invoiceNumber, it.customerName, it.paymentMethod, it.total, it.createdAt)) }
-                purchases.forEach { add(AccountingArchiveRow("PURCHASES", it.purchaseNumber, it.supplierName, it.paymentMethod, it.total, it.createdAt)) }
-                customers.forEach { add(AccountingArchiveRow("RECEIPT", "RCV-" + it.ledgerId, it.description, it.paymentMethod ?: "ALL", it.credit, it.createdAt)) }
-                suppliers.forEach { add(AccountingArchiveRow("PAYMENT", "PAY-" + it.ledgerId, it.description, "ALL", it.paidToSupplier, it.createdAt)) }
-                expenses.forEach { add(AccountingArchiveRow("EXPENSES", it.expenseRef, it.category + " - " + it.note, it.paymentMethod, it.amount, it.createdAt)) }
-                issued.forEach { add(AccountingArchiveRow("REPORT", it.reportRef, it.title, "ALL", it.summaryAmount, it.issuedAt, it.reportRef)) }
+                invoices.forEach { invoice ->
+                    val lines = invoiceItems[invoice.invoiceUuid].orEmpty().map { "الصنف: ${it.itemName} | الكمية: ${it.quantity} | السعر: ${it.unitPrice} | الإجمالي: ${it.lineTotal}" }
+                    add(AccountingArchiveRow("SALES", "INV-" + invoice.invoiceNumber, invoice.customerName, invoice.paymentMethod,
+                        invoice.total, invoice.createdAt, details = listOf("العميل: ${invoice.customerName}", "الجوال: ${invoice.customerPhone.orEmpty()}",
+                            "الفرع: ${invoice.pointCode}", "الخصم: ${invoice.discount}", "الضريبة: ${invoice.taxAmount}") + lines))
+                }
+                purchases.forEach { purchase ->
+                    val lines = dao.getPurchaseItems(purchase.purchaseUuid).map { "الصنف: ${it.itemName} | الكمية: ${it.quantity} | التكلفة: ${it.unitCost} | الإجمالي: ${it.lineTotal}" }
+                    add(AccountingArchiveRow("PURCHASES", purchase.purchaseNumber, purchase.supplierName, purchase.paymentMethod,
+                        purchase.total, purchase.createdAt, details = listOf("المورد: ${purchase.supplierName}", "مرجع المورد: ${purchase.supplierInvoiceRef}",
+                            "الخصم: ${purchase.discount}") + lines, attachmentPath = purchase.invoiceImagePath))
+                }
+                customers.forEach { add(AccountingArchiveRow("RECEIPT", "RCV-" + it.ledgerId, it.description, it.paymentMethod ?: "ALL",
+                    it.credit, it.createdAt, details = listOf("البيان: ${it.description}", "مدين: ${it.debit}", "دائن: ${it.credit}",
+                        "الرصيد بعد الحركة: ${it.balanceAfter}", "ملاحظات: ${it.note.orEmpty()}"))) }
+                suppliers.forEach { add(AccountingArchiveRow("PAYMENT", "PAY-" + it.ledgerId, it.description, "ALL", it.paidToSupplier,
+                    it.createdAt, details = listOf("البيان: ${it.description}", "المدفوع للمورد: ${it.paidToSupplier}",
+                        "الرصيد بعد الحركة: ${it.balanceAfter}"))) }
+                expenses.forEach { add(AccountingArchiveRow("EXPENSES", it.expenseRef, it.category + " - " + it.note, it.paymentMethod,
+                    it.amount, it.createdAt, details = listOf("التصنيف: ${it.category}", "البيان: ${it.note}", "طريقة الدفع: ${it.paymentMethod}"))) }
+                issued.forEach { add(AccountingArchiveRow("REPORT", it.reportRef, it.title, "ALL", it.summaryAmount, it.issuedAt, it.reportRef,
+                    listOf("نوع التقرير: ${it.reportType}", "الفرع: ${it.branchFilter}",
+                        "الفترة: " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(it.dateFromMs)) + " - " +
+                            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(it.dateToMs))))) }
             }.sortedByDescending { it.date }
         }
     }
@@ -163,14 +182,19 @@ fun AccountingScreen() {
         when (tab) {
             0 -> snapshot?.let { AccountingDashboard(it) } ?: AccountingLoading()
             1 -> snapshot?.let { AccountingBalance(it, settings?.openingCapital ?: 0.0) } ?: AccountingLoading()
-            2 -> AccountingReports(fromMs, toMs, branch, busy, { busy = it }, { message = it })
+            2 -> AccountingReports(fromMs, toMs, branch, busy, { busy = it }, { message = it }, { previewPdf = it })
             3 -> snapshot?.let { AccountingForecast(it, weeklySales) } ?: AccountingLoading()
             else -> AccountingArchive(archive, archiveType, { archiveType = it }, archivePayment, { archivePayment = it },
                 archiveSearch, { archiveSearch = it }, { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("امسح الرمز المرجعي").setBeepEnabled(false)) },
-                { ref ->
-                    val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + ref + ".pdf")
-                    if (pdf.exists()) runCatching { AccountingReportPdfHelper.preview(context, pdf) }.onFailure { message = it.message }
-                    else message = "ملف التقرير غير موجود"
+                { row ->
+                    if (row.type == "REPORT" && row.reportRef != null) {
+                        val pdf = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AmaniReports/" + row.reportRef + ".pdf")
+                        if (pdf.exists()) previewPdf = pdf else message = "ملف التقرير غير موجود"
+                    } else {
+                        runCatching { ArchiveRecordPdfHelper.create(context, archiveTypeLabel(row.type), row.reference, row.date,
+                            row.details.ifEmpty { listOf(row.title, "طريقة الدفع: ${row.method}") }, row.amount, row.attachmentPath) }
+                            .onSuccess { previewPdf = it }.onFailure { message = it.localizedMessage ?: "تعذرت معاينة السجل" }
+                    }
                 })
         }
         }
@@ -179,7 +203,7 @@ fun AccountingScreen() {
         }
         }
     }
-    if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
+    previewPdf?.let { file -> PdfPreviewDialog(file) { previewPdf = null } }\n    if (expenseDialog) AccountingExpenseDialog({ expenseDialog = false }) { category, note, amount, method ->
         scope.launch {
             busy = true
             runCatching {
@@ -353,7 +377,7 @@ fun AccountingScreen() {
     }
 }
 
-@Composable private fun AccountingReports(from: Long, to: Long, branch: String, busy: Boolean, setBusy: (Boolean) -> Unit, message: (String) -> Unit) {
+@Composable private fun AccountingReports(from: Long, to: Long, branch: String, busy: Boolean, setBusy: (Boolean) -> Unit, message: (String) -> Unit, onPreview: (File) -> Unit) {
     val context = LocalContext.current; val dao = remember { PosDatabase.getInstance(context).posDao() }; val scope = rememberCoroutineScope()
     val types = listOf("SALES" to "المبيعات", "PURCHASES" to "المشتريات", "DEBTS" to "مديونية العملاء والموردين",
         "EXPENSES" to "المصروفات والأرباح", "BALANCE" to "الميزانية العمومية", "VAT" to "ضريبة القيمة المضافة")
@@ -367,11 +391,11 @@ fun AccountingScreen() {
                         scope.launch {
                             setBusy(true)
                             runCatching { AccountingReportPdfHelper.save(context, dao, item.first, from, to, branch) }
-                                .onSuccess { file -> message("تم حفظ " + file.name); runCatching { AccountingReportPdfHelper.preview(context, file) } }
+                                .onSuccess { file -> message("تم تجهيز التقرير للمعاينة"); onPreview(file) }
                                 .onFailure { message(it.message ?: "تعذر إنشاء التقرير") }
                             setBusy(false)
                         }
-                    }) { Text("معاينة / حفظ") }
+                    }) { Text("معاينة التقرير") }
                     TextButton(enabled = !busy, onClick = {
                         scope.launch {
                             setBusy(true)
@@ -453,7 +477,7 @@ fun AccountingScreen() {
 
 @Composable private fun AccountingArchive(rows: List<AccountingArchiveRow>, type: String, setType: (String) -> Unit,
     payment: String, setPayment: (String) -> Unit, search: String, setSearch: (String) -> Unit,
-    scan: () -> Unit, openReport: (String) -> Unit) {
+    scan: () -> Unit, onPreview: (AccountingArchiveRow) -> Unit) {
     val types = listOf("ALL" to "الكل", "SALES" to "مبيعات", "PURCHASES" to "مشتريات", "RECEIPT" to "قبض", "PAYMENT" to "صرف", "EXPENSES" to "مصروفات", "REPORT" to "تقارير")
     val filtered = rows.filter { (type == "ALL" || it.type == type) && (payment == "ALL" || it.method == payment) &&
         (search.isBlank() || it.reference.contains(search, true) || it.title.contains(search, true)) }
@@ -475,7 +499,7 @@ fun AccountingScreen() {
                             Text(row.type + " • " + SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(row.date)) + " • " + row.method, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(String.format(Locale.US, "%,.2f", row.amount), fontWeight = FontWeight.Bold)
-                        row.reportRef?.let { TextButton(onClick = { openReport(it) }) { Text("PDF") } }
+                        OutlinedButton(onClick = { onPreview(row) }) { Text("معاينة") }
                     }
                 }
             }
@@ -512,3 +536,4 @@ fun AccountingScreen() {
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
     )
 }
+\nprivate fun archiveTypeLabel(type: String): String = when (type) { "SALES" -> "فاتورة مبيعات"; "PURCHASES" -> "فاتورة مشتريات"; "RECEIPT" -> "سند قبض"; "PAYMENT" -> "سند صرف"; "EXPENSES" -> "سند مصروف"; else -> "تقرير PDF" }\n
