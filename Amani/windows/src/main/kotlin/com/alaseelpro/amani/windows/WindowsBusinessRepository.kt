@@ -251,7 +251,8 @@ internal class WindowsBusinessRepository(
                 if (customer["phone"] == null) add("customerPhone", com.google.gson.JsonNull.INSTANCE) else addProperty("customerPhone", customer.str("phone"))
                 addProperty("pointCode", point); addProperty("paymentMethod", paymentMethod)
                 addProperty("subtotal", subtotal); addProperty("discount", discount); addProperty("taxRate", taxRate)
-                addProperty("taxAmount", taxAmount); addProperty("qrPayload", qr); add("items", itemJson)
+                addProperty("taxAmount", taxAmount); addProperty("total", total); addProperty("createdAt", now)
+                addProperty("qrPayload", qr); add("items", itemJson)
             }
             insertOutbox(c, "INVOICE", invoiceId, gson.toJson(payload), now)
             c.prepareStatement("UPDATE LocalSettingsEntity SET nextInvoiceSeq=nextInvoiceSeq+1 WHERE id=1 AND nextInvoiceSeq=?").use {
@@ -325,6 +326,7 @@ internal class WindowsBusinessRepository(
             val supplier = c.one("SELECT * FROM suppliers WHERE supplierId=?",supplierId) ?: error("المورد غير موجود")
             val old = if (purchaseUuid == null) null else c.one("SELECT * FROM purchases WHERE purchaseUuid=?",purchaseUuid)
                 ?: error("فاتورة المشتريات غير موجودة")
+            if (old != null) require(old.str("supplierId") == supplierId) { "لا يمكن تغيير المورد عند تعديل فاتورة مشتريات متزامنة" }
             val oldItems = if (old == null) emptyList() else c.query(
                 "SELECT * FROM purchase_items WHERE purchaseUuid=?",purchaseUuid
             )
@@ -420,7 +422,8 @@ internal class WindowsBusinessRepository(
                     addProperty("purchaseUuid",id); addProperty("purchaseNumber",number); addProperty("supplierInvoiceRef",supplierInvoiceRef)
                     addProperty("supplierId",supplierId); addProperty("supplierName",supplier.str("name")); addProperty("paymentMethod",paymentMethod)
                     addProperty("subtotal",subtotal); addProperty("discount",discount); addProperty("total",total)
-                    addProperty("createdAt",now); addProperty("invoiceDate",invoiceDate); addProperty("invoiceImagePath",imagePath)
+                    addProperty("createdAt",now); addProperty("invoiceDate",invoiceDate)
+                    addProperty("invoiceImageJpegBase64",encodePurchaseImageJpeg(imagePath))
                     add("items",itemArray)
                 }
                 insertOutbox(c,if(old==null)"PURCHASE_PUSH" else "PURCHASE_UPDATE_PUSH",id,gson.toJson(payload),now)
@@ -723,6 +726,30 @@ internal class WindowsBusinessRepository(
     private fun ensurePurchasesPermission() {
         if (!isBranch) return
         check(canSeeCost()) { "صلاحية المشتريات والموردين غير ممنوحة لهذا الفرع" }
+    }
+
+    private fun encodePurchaseImageJpeg(path: String): String {
+        if (path.isBlank()) return ""
+        val sourceFile = java.io.File(path)
+        require(sourceFile.isFile) { "ملف صورة فاتورة المشتريات غير موجود" }
+        val source = javax.imageio.ImageIO.read(sourceFile) ?: error("صيغة صورة الفاتورة غير مدعومة")
+        val scale = minOf(1.0, 1800.0 / maxOf(source.width, source.height))
+        val width = maxOf(1, (source.width * scale).toInt())
+        val height = maxOf(1, (source.height * scale).toInt())
+        val image = java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val graphics = image.createGraphics()
+        try {
+            graphics.color = java.awt.Color.WHITE
+            graphics.fillRect(0,0,width,height)
+            graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+            graphics.drawImage(source,0,0,width,height,null)
+        } finally { graphics.dispose() }
+        val bytes = java.io.ByteArrayOutputStream().use { output ->
+            check(javax.imageio.ImageIO.write(image,"jpg",output)) { "تعذر تحويل صورة الفاتورة إلى JPEG" }
+            output.toByteArray()
+        }
+        require(bytes.size in 1..6_000_000) { "حجم صورة الفاتورة يتجاوز الحد المسموح للمزامنة" }
+        return java.util.Base64.getMimeEncoder().encodeToString(bytes)
     }
 
     private fun insertOutbox(c: Connection, type: String, uuid: String, payload: String, now: Long) {
