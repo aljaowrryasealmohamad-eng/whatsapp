@@ -152,7 +152,7 @@ class WindowsVisualIntegrationTest {
             val invoiceSubtotal = invoice.double("subtotal")
             val invoiceDiscount = invoice.double("discount")
             val invoiceTax = invoice.double("taxAmount")
-            val taxEnabled = receiptSettings.int("isTaxEnabled") == 1 && invoiceTax > 0.0
+            val taxEnabled = invoice.double("taxRate") > 0.0
             WindowsPrinterManager.writeReceiptPreview(
                 File(output, "windows_receipt_preview.png"),
                 WindowsReceiptData(
