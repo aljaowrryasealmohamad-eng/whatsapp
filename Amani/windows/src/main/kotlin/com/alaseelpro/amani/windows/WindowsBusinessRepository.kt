@@ -764,7 +764,8 @@ internal class WindowsBusinessRepository(
 
     private fun encodePurchaseImageJpeg(path: String): String {
         if (path.isBlank()) return ""
-        val sourceFile = java.io.File(path)
+        val requested = java.nio.file.Path.of(path)
+        val sourceFile = (if (requested.isAbsolute) requested else db.file.parent.resolve(requested)).toFile()
         require(sourceFile.isFile) { "ملف صورة فاتورة المشتريات غير موجود" }
         val source = javax.imageio.ImageIO.read(sourceFile) ?: error("صيغة صورة الفاتورة غير مدعومة")
         val scale = minOf(1.0, 1800.0 / maxOf(source.width, source.height))
