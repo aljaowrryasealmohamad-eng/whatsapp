@@ -511,6 +511,24 @@ private fun ProductEditorDialog(canSeeCost:Boolean,onDismiss:()->Unit,onSave:(St
 }
 
 @Composable
+private fun SupplierPaymentDialog(supplierName:String,onDismiss:()->Unit,onSave:(Double,String,String?)->Unit) {
+    var amount by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("CASH") }
+    var note by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("سند صرف — $supplierName")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(amount,{amount=it},label={Text("المبلغ")})
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                FilterChip(method=="CASH",{method="CASH"},label={Text("نقدي")})
+                FilterChip(method=="CARD",{method="CARD"},label={Text("شبكة")})
+                FilterChip(method=="BANK_TRANSFER",{method="BANK_TRANSFER"},label={Text("تحويل")})
+            }
+            OutlinedTextField(note,{note=it},label={Text("ملاحظات")})
+        }
+    },confirmButton={Button(onClick={amount.toDoubleOrNull()?.takeIf{it>0&&it.isFinite()}?.let{onSave(it,method,note)}?:Unit){Text("تسجيل سند الصرف")}},dismissButton={TextButton(onClick=onDismiss){Text("إلغاء")}})
+}
+
+@Composable
 private fun SupplierEditorDialog(onDismiss:()->Unit,onSave:(String,String,String)->Unit) {
     var name by remember{mutableStateOf("")};var phone by remember{mutableStateOf("")};var notes by remember{mutableStateOf("")}
     AlertDialog(onDismissRequest=onDismiss,title={Text("إضافة مورد")},text={
