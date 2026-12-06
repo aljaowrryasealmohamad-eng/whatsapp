@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -75,6 +77,10 @@ internal fun ManualPosScreen(
     var customerMenu by remember { mutableStateOf(false) }
     var customerQuery by remember { mutableStateOf("") }
     var productQuery by remember { mutableStateOf("") }
+    var quickProduct by remember { mutableStateOf<Map<String, Any?>?>(null) }
+    var quickQuantity by remember { mutableStateOf("1") }
+    var quickPrice by remember { mutableStateOf("") }
+    val quickQuantityFocus = remember { FocusRequester() }
     var manualName by remember { mutableStateOf("") }
     var manualPrice by remember { mutableStateOf("") }
     var manualQuantity by remember { mutableStateOf("1") }
@@ -165,7 +171,9 @@ internal fun ManualPosScreen(
                         if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) {
                             val found = products.firstOrNull { it["barcode"]?.toString() == productQuery.trim() }
                             if (found != null) {
-                                cart.add(WindowsSaleLine(found["name"].toString(), 1.0, (found["price"] as Number).toDouble(), found["productId"].toString()))
+                                quickProduct = found
+                                quickQuantity = "1"
+                                quickPrice = (found["price"] as Number).toDouble().toString()
                                 productQuery = ""
                             } else onStatus("لم يتم العثور على باركود مطابق")
                             true
@@ -177,7 +185,9 @@ internal fun ManualPosScreen(
                 products.filter { productQuery.isBlank() || it["name"].toString().contains(productQuery, true) || it["barcode"]?.toString()?.contains(productQuery, true) == true }
                     .take(20).forEach { p ->
                         Row(Modifier.fillMaxWidth().clickable {
-                            cart.add(WindowsSaleLine(p["name"].toString(), 1.0, (p["price"] as Number).toDouble(), p["productId"].toString()))
+                            quickProduct = p
+                            quickQuantity = "1"
+                            quickPrice = (p["price"] as Number).toDouble().toString()
                         }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p["name"].toString(), fontWeight = FontWeight.SemiBold)
@@ -238,6 +248,75 @@ internal fun ManualPosScreen(
                 ) { Text(if (saving) "جارٍ الحفظ..." else "حفظ الفاتورة") }
             }
         }
+    }
+
+
+    quickProduct?.let { product ->
+        LaunchedEffect(product["productId"]) { quickQuantityFocus.requestFocus() }
+        AlertDialog(
+            onDismissRequest = { quickProduct = null },
+            title = { Text(product["name"].toString()) },
+            text = {
+                Column(
+                    Modifier.onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) {
+                            quickProduct = null
+                            true
+                        } else false
+                    },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { quickQuantity = ((quickQuantity.toDoubleOrNull() ?: 1.0) - 1.0).coerceAtLeast(0.01).toString() }) { Text("−") }
+                        OutlinedTextField(
+                            value = quickQuantity, onValueChange = { quickQuantity = it },
+                            modifier = Modifier.weight(1f).focusRequester(quickQuantityFocus).onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) {
+                                    val q = quickQuantity.toDoubleOrNull()
+                                    val price = quickPrice.toDoubleOrNull()
+                                    if (q != null && q.isFinite() && q > 0 && price != null && price.isFinite() && price >= 0) {
+                                        cart.add(WindowsSaleLine(product["name"].toString(), q, price, product["productId"].toString()))
+                                        quickProduct = null
+                                    } else onStatus("أدخل كمية وسعراً صحيحين")
+                                    true
+                                } else false
+                            },
+                            singleLine = true, label = { Text("الكمية") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        )
+                        OutlinedButton(onClick = { quickQuantity = ((quickQuantity.toDoubleOrNull() ?: 1.0) + 1.0).toString() }) { Text("+") }
+                    }
+                    OutlinedTextField(
+                        value = quickPrice, onValueChange = { quickPrice = it },
+                        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) {
+                                val q = quickQuantity.toDoubleOrNull()
+                                val price = quickPrice.toDoubleOrNull()
+                                if (q != null && q.isFinite() && q > 0 && price != null && price.isFinite() && price >= 0) {
+                                    cart.add(WindowsSaleLine(product["name"].toString(), q, price, product["productId"].toString()))
+                                    quickProduct = null
+                                } else onStatus("أدخل كمية وسعراً صحيحين")
+                                true
+                            } else false
+                        },
+                        singleLine = true, label = { Text("السعر (ر.س)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    Text("Enter للإضافة • Esc للإلغاء", color = muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val q = quickQuantity.toDoubleOrNull()
+                    val price = quickPrice.toDoubleOrNull()
+                    if (q != null && q.isFinite() && q > 0 && price != null && price.isFinite() && price >= 0) {
+                        cart.add(WindowsSaleLine(product["name"].toString(), q, price, product["productId"].toString()))
+                        quickProduct = null
+                    } else onStatus("أدخل كمية وسعراً صحيحين")
+                }) { Text("إضافة للسلة") }
+            },
+            dismissButton = { TextButton(onClick = { quickProduct = null }) { Text("إلغاء") } }
+        )
     }
 
     if (showCustomerDialog) CustomerEditorDialog(
@@ -710,6 +789,12 @@ private fun PurchaseEditorDialog(
     var cost by remember { mutableStateOf("") }
     var selling by remember { mutableStateOf("") }
     var updateSelling by remember { mutableStateOf(true) }
+    val purchaseQtyFocus = remember { FocusRequester() }
+    val purchaseCostFocus = remember { FocusRequester() }
+    val purchaseSellingFocus = remember { FocusRequester() }
+    LaunchedEffect(productId) {
+        if (productId.isNotBlank()) purchaseQtyFocus.requestFocus()
+    }
     var supplierMenu by remember { mutableStateOf(false) }
     var productMenu by remember { mutableStateOf(false) }
     val lines = remember(initialPurchase?.get("purchaseUuid")) {
@@ -769,9 +854,20 @@ private fun PurchaseEditorDialog(
                 }
                 OutlinedTextField(name, { name = it }, label = { Text("وصف الصنف") })
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text("الكمية") })
-                    OutlinedTextField(cost, { cost = it }, Modifier.weight(1f), label = { Text("سعر التكلفة") })
-                    OutlinedTextField(selling, { selling = it }, Modifier.weight(1f), label = { Text("سعر البيع") })
+                    OutlinedTextField(
+                        qty, { qty = it }, Modifier.weight(1f).focusRequester(purchaseQtyFocus).onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) { purchaseCostFocus.requestFocus(); true } else false
+                        }, label = { Text("الكمية") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        cost, { cost = it }, Modifier.weight(1f).focusRequester(purchaseCostFocus).onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp && event.key == Key.Enter) { purchaseSellingFocus.requestFocus(); true } else false
+                        }, label = { Text("سعر التكلفة") }, singleLine = true
+                    )
+                    OutlinedTextField(
+                        selling, { selling = it }, Modifier.weight(1f).focusRequester(purchaseSellingFocus),
+                        label = { Text("سعر البيع للعميل") }, singleLine = true
+                    )
                 }
                 FilterChip(updateSelling, { updateSelling = !updateSelling }, label = { Text("تحديث سعر البيع من الفاتورة") })
                 Button(onClick = {
