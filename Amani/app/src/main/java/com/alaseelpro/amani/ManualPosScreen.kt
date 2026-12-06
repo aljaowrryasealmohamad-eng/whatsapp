@@ -46,6 +46,12 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.alaseelpro.amani.data.local.CustomerEntity
@@ -102,8 +108,30 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     var quickProductName by remember { mutableStateOf("") }
     var quickProductPrice by remember { mutableStateOf("") }
     var quickProductStock by remember { mutableStateOf("0") }
+    var quickSelectedProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var quickSaleQuantity by remember { mutableStateOf(TextFieldValue("1", selection = TextRange(0, 1))) }
+    var quickSalePrice by remember { mutableStateOf("") }
+    val quickQuantityFocus = remember { FocusRequester() }
+    val quickPriceFocus = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    fun openQuickSale(product: ProductEntity) {
+        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+        if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
+        else { quickSelectedProduct = product; quickSaleQuantity = TextFieldValue("1", selection = TextRange(0, 1)); quickSalePrice = product.price.toString() }
+    }
+    fun addQuickSaleToCart() {
+        val product = quickSelectedProduct ?: return
+        val quantity = quickSaleQuantity.text.toDoubleOrNull(); val price = quickSalePrice.toDoubleOrNull()
+        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+        if (quantity == null || !quantity.isFinite() || quantity <= 0.0 || price == null || !price.isFinite() || price < 0.0) { feedback = "أدخل كمية وسعراً صحيحين"; return }
+        if (quantity > (product.stockQty - reserved).toDouble()) { feedback = "الكمية المطلوبة تتجاوز المتاح في المخزون (${product.stockQty - reserved})"; return }
+        cart.add(ManualCartLine(name = product.name, unitPrice = price, quantity = quantity, productId = product.productId))
+        productSearch = ""; viewModel.setProductSearchQuery(""); feedback = "تمت إضافة ${product.name} إلى السلة"
+        quickSelectedProduct = null; keyboardController?.hide()
+    }
+    LaunchedEffect(quickSelectedProduct?.productId) { if (quickSelectedProduct != null) { quickQuantityFocus.requestFocus(); keyboardController?.show() } }
     fun addProductByBarcode(rawCode: String) {
         val code = rawCode.trim()
         if (code.isBlank()) return
@@ -118,12 +146,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                         val available = product.stockQty - reserved
                         if (available <= 0) {
                             feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
-                        } else {
-                            cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
-                            productSearch = ""
-                            viewModel.setProductSearchQuery("")
-                            feedback = "تمت إضافة ${product.name} (المتبقي: ${available - 1})"
-                        }
+                        } else { openQuickSale(product) }
                     }
                 }
                 .onFailure { feedback = it.message ?: "تعذر البحث عن الباركود" }
@@ -298,11 +321,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(products, key = { it.productId }) { product ->
-                            SavedProductTile(product) {
-                                val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
-                                if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
-                                else cart.add(ManualCartLine(name = product.name, unitPrice = product.price, quantity = 1.0, productId = product.productId))
-                            }
+                            SavedProductTile(product) { openQuickSale(product) }
                         }
                     }
                 }
@@ -450,6 +469,26 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 }
             }
         }
+    }
+
+    quickSelectedProduct?.let { selectedProduct ->
+        AlertDialog(
+            onDismissRequest = { quickSelectedProduct = null; keyboardController?.hide() },
+            title = { Text(selectedProduct.name, fontWeight = FontWeight.Bold) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = quickSaleQuantity, onValueChange = { quickSaleQuantity = it }, modifier = Modifier.fillMaxWidth().focusRequester(quickQuantityFocus), label = { Text("الكمية") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { quickPriceFocus.requestFocus() }))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { val v = ((quickSaleQuantity.text.toDoubleOrNull() ?: 1.0)-1.0).coerceAtLeast(1.0); val t=v.toString(); quickSaleQuantity=TextFieldValue(t, selection=TextRange(t.length)) }, modifier = Modifier.weight(1f)) { Text("−") }
+                    OutlinedButton(onClick = { val t=((quickSaleQuantity.text.toDoubleOrNull() ?: 1.0)+1.0).toString(); quickSaleQuantity=TextFieldValue(t, selection=TextRange(t.length)) }, modifier = Modifier.weight(1f)) { Text("+") }
+                }
+                OutlinedTextField(value = quickSalePrice, onValueChange = { quickSalePrice = it }, modifier = Modifier.fillMaxWidth().focusRequester(quickPriceFocus), label = { Text("السعر (ر.س)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { addQuickSaleToCart() }))
+                Text("المتاح في المخزون: ${selectedProduct.stockQty - cart.filter { it.productId == selectedProduct.productId }.sumOf { it.quantity.toInt() }}")
+            } },
+            confirmButton = { Button(onClick = { addQuickSaleToCart() }) { Text("إضافة إلى السلة") } },
+            dismissButton = { TextButton(onClick = { quickSelectedProduct = null; keyboardController?.hide() }) { Text("إلغاء") } }
+        )
     }
 
     if (showQuickProductDialog) {
