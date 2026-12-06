@@ -117,14 +117,14 @@ fun ManualPosScreen(viewModel: PosViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     fun openQuickSale(product: ProductEntity) {
-        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity }
         if (product.stockQty - reserved <= 0) feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
         else { quickSelectedProduct = product; quickSaleQuantity = TextFieldValue("1", selection = TextRange(0, 1)); quickSalePrice = product.price.toString() }
     }
     fun addQuickSaleToCart() {
         val product = quickSelectedProduct ?: return
         val quantity = quickSaleQuantity.text.toDoubleOrNull(); val price = quickSalePrice.toDoubleOrNull()
-        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity }
         if (quantity == null || !quantity.isFinite() || quantity <= 0.0 || price == null || !price.isFinite() || price < 0.0) { feedback = "أدخل كمية وسعراً صحيحين"; return }
         if (quantity > (product.stockQty - reserved).toDouble()) { feedback = "الكمية المطلوبة تتجاوز المتاح في المخزون (${product.stockQty - reserved})"; return }
         cart.add(ManualCartLine(name = product.name, unitPrice = price, quantity = quantity, productId = product.productId))
@@ -142,7 +142,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                         pendingBarcode = code
                         feedback = "الباركود غير مسجل في المخزون"
                     } else {
-                        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity.toInt() }
+                        val reserved = cart.filter { it.productId == product.productId }.sumOf { it.quantity }
                         val available = product.stockQty - reserved
                         if (available <= 0) {
                             feedback = "الصنف ${product.name} غير متوفر بكمية إضافية في المخزون"
@@ -484,7 +484,7 @@ fun ManualPosScreen(viewModel: PosViewModel) {
                 }
                 OutlinedTextField(value = quickSalePrice, onValueChange = { quickSalePrice = it }, modifier = Modifier.fillMaxWidth().focusRequester(quickPriceFocus), label = { Text("السعر (ر.س)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { addQuickSaleToCart() }))
-                Text("المتاح في المخزون: ${selectedProduct.stockQty - cart.filter { it.productId == selectedProduct.productId }.sumOf { it.quantity.toInt() }}")
+                Text("المتاح في المخزون: ${selectedProduct.stockQty - cart.filter { it.productId == selectedProduct.productId }.sumOf { it.quantity }}")
             } },
             confirmButton = { Button(onClick = { addQuickSaleToCart() }) { Text("إضافة إلى السلة") } },
             dismissButton = { TextButton(onClick = { quickSelectedProduct = null; keyboardController?.hide() }) { Text("إلغاء") } }
