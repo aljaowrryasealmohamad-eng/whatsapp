@@ -30,6 +30,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -256,10 +262,13 @@ private fun PurchaseInvoiceDialog(
     var unitCost by remember { mutableStateOf("") }
     var sellingPrice by remember { mutableStateOf("") }
     var selectedProductSalePrice by remember { mutableStateOf<Double?>(null) }
+    val quantityFocusRequester = remember { FocusRequester() }; val costFocusRequester = remember { FocusRequester() }; val sellingPriceFocusRequester = remember { FocusRequester() }
     var discount by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.discount?.toString() ?: "0") }
     var payment by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.purchase?.paymentMethod ?: "CASH") }
     var lines by remember(initialPurchase?.purchase?.purchaseUuid) { mutableStateOf(initialPurchase?.items ?: emptyList()) }
     val subtotal = lines.sumOf { it.lineTotal }
+
+    LaunchedEffect(productId) { if (productId != null) quantityFocusRequester.requestFocus() }
 
     fun saveScannedImage(uri: Uri) {
         runCatching {
@@ -358,17 +367,14 @@ private fun PurchaseInvoiceDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f), label = { Text("الكمية") }, singleLine = true)
-                    OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f), label = { Text("سعر التكلفة") }, singleLine = true)
+                    OutlinedTextField(quantity, { quantity = it }, modifier = Modifier.weight(1f).focusRequester(quantityFocusRequester), label = { Text("الكمية") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { costFocusRequester.requestFocus() }))
+                    OutlinedTextField(unitCost, { unitCost = it }, modifier = Modifier.weight(1f).focusRequester(costFocusRequester), label = { Text("سعر التكلفة") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { sellingPriceFocusRequester.requestFocus() }))
                 }
-                OutlinedTextField(
-                    sellingPrice,
-                    { sellingPrice = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("سعر البيع للعميل") },
-                    singleLine = true,
-                    supportingText = { Text("يُحدّث سعر البيع فقط عند إدخال قيمة مختلفة عن السعر الحالي؛ اتركه فارغاً للإبقاء على السعر السابق") }
-                )
+                OutlinedTextField(sellingPrice, { sellingPrice = it }, modifier = Modifier.fillMaxWidth().focusRequester(sellingPriceFocusRequester), label = { Text("سعر البيع للعميل") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    supportingText = { Text("يُحدّث سعر البيع فقط عند إدخال قيمة مختلفة عن السعر الحالي؛ اتركه فارغاً للإبقاء على السعر السابق") })
                 OutlinedButton(onClick = {
                     val q = quantity.toIntOrNull()
                     val cost = unitCost.toDoubleOrNull()
