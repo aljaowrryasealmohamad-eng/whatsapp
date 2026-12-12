@@ -31,6 +31,8 @@ class CallBridgeMessageTest {
         assertEquals(BridgeMessage.ShareFile("report.pdf","application/pdf","YWJj"), BridgeMessage.parse(JSONObject(share)))
         assertEquals(BridgeMessage.PrintPage, BridgeMessage.parse(JSONObject("""{"type":"printPage"}""")))
         assertNull(BridgeMessage.parse(JSONObject(save.replace("report.pdf","../report.pdf"))))
+        assertNull(BridgeMessage.parse(JSONObject(save.replace("report.pdf",".."))))
+        assertNull(BridgeMessage.parse(JSONObject(save.replace("report.pdf","."))))
         assertNull(BridgeMessage.parse(JSONObject(save.replace("YWJj",""))))
         assertNull(BridgeMessage.parse(JSONObject(save.dropLast(1)+""","extra":true}""")))
     }

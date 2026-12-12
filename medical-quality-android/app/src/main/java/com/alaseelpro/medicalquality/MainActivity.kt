@@ -98,7 +98,7 @@ class MainActivity : FragmentActivity() {
                 result.resultCode == RESULT_OK && it.exists() && it.length() > 0L
             }
             val uris = when {
-                captured != null -> arrayOfNotNull(cameraOutputUri)
+                captured != null -> cameraOutputUri?.let { arrayOf(it) }
                 result.resultCode != RESULT_OK -> null
                 result.data?.clipData != null -> {
                     val clip = result.data!!.clipData!!
@@ -269,8 +269,10 @@ class MainActivity : FragmentActivity() {
                 is BridgeMessage.AudioRoute -> {
                     if (callActive) audioController.select(messageState.route)
                 }
-                is BridgeMessage.SaveDataFile -> saveBridgeFile(messageState, shareAfterSave = false)
-                is BridgeMessage.ShareFile -> saveBridgeFile(messageState, shareAfterSave = true)
+                is BridgeMessage.FilePayload -> saveBridgeFile(
+                    messageState,
+                    shareAfterSave = messageState is BridgeMessage.ShareFile
+                )
                 is BridgeMessage.ShareContent -> shareContent(messageState.title, messageState.text)
                 BridgeMessage.PrintPage -> printPage()
                 BridgeMessage.NativeReady -> Unit
