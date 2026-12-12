@@ -29,7 +29,7 @@
 
 ## البناء محلياً
 
-يتطلب JDK 17 وAndroid SDK Platform 35 وGradle 8.11:
+يتطلب JDK 17 وAndroid SDK Platform 35 وGradle 8.11.1:
 
 ```bash
 cd medical-quality-android
