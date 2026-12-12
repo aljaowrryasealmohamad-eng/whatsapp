@@ -44,5 +44,21 @@ internal object NativeFileStore {
         )
     }
 
+    fun saveForOpen(context: Context, displayName: String, mimeType: String, bytes: ByteArray): Uri {
+        require(displayName.isNotBlank() && displayName.length <= 180 &&
+            !displayName.contains('/') && !displayName.contains('\\') &&
+            displayName.none { it.code < 32 })
+        require(mimeType.isNotBlank() && mimeType.length <= 120)
+        require(bytes.isNotEmpty() && bytes.size <= MAX_FILE_BYTES) {
+            "File is empty or exceeds the 20 MB native bridge limit"
+        }
+        val directory = File(context.cacheDir, "native-files").apply { mkdirs() }
+        val file = File(directory, displayName.trim())
+        FileOutputStream(file).use { it.write(bytes) }
+        return androidx.core.content.FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", file
+        )
+    }
+
     const val MAX_FILE_BYTES = 20 * 1024 * 1024
 }
