@@ -283,8 +283,9 @@ class MainActivity : FragmentActivity() {
             return
         }
         webView.post {
+            val detail = if (name == "native-container-ready") "{platform:'android'}" else "{}"
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('$name'));",
+                "window.dispatchEvent(new CustomEvent('$name',{detail:$detail}));",
                 null
             )
         }
