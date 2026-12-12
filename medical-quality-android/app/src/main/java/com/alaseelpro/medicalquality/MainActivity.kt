@@ -151,14 +151,12 @@ class MainActivity : FragmentActivity() {
             if (!isMainFrame || !isTrustedOrigin(sourceOrigin)) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
             val payload = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
-            when (BridgeMessage.parse(payload)) {
+            when (val messageState = BridgeMessage.parse(payload)) {
                 is BridgeMessage.CallState -> {
-                    val active = (BridgeMessage.parse(payload) as BridgeMessage.CallState).active
-                    if (active) beginCall() else endCall()
+                    if (messageState.active) beginCall() else endCall()
                 }
                 is BridgeMessage.AudioRoute -> {
-                    val route = (BridgeMessage.parse(payload) as BridgeMessage.AudioRoute).route
-                    if (callActive) audioController.select(route)
+                    if (callActive) audioController.select(messageState.route)
                 }
                 BridgeMessage.NativeReady -> Unit
                 null -> Unit
@@ -293,7 +291,8 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == ACTION_END_CALL) {
             if (::webView.isInitialized) dispatchNativeEvent("native-call-end-requested")
-            endCall()
+            if (callActive) endCall()
+            else stopService(Intent(this, CallForegroundService::class.java))
         }
     }
 
@@ -332,12 +331,6 @@ class MainActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    private companion object WebResources {
-        val ALLOWED_WEB_RESOURCES = setOf(
-            PermissionRequest.RESOURCE_VIDEO_CAPTURE,
-            PermissionRequest.RESOURCE_AUDIO_CAPTURE
-        )
-    }
 }
 
 private sealed interface BridgeMessage {
