@@ -56,12 +56,12 @@ class MainActivity : FragmentActivity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
         )
         setContentView(webView)
-        configureWebView()
+        configureWebView(savedInstanceState)
         showLocalLock()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
+    private fun configureWebView(savedInstanceState: Bundle?) {
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
