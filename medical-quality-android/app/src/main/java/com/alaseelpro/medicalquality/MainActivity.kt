@@ -2,11 +2,15 @@ package com.alaseelpro.medicalquality
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -14,6 +18,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -25,23 +31,21 @@ import org.json.JSONObject
 
 class MainActivity : FragmentActivity() {
     companion object {
-        // Replace only with the production Render host supplied by the service owner.
         const val TRUSTED_ORIGIN = "https://alaseelpro-production.onrender.com"
         const val ADMIN_URL = "$TRUSTED_ORIGIN/admin/"
         private const val BRIDGE_NAME = "AndroidBridge"
-        private const val REQUEST_MEDIA_PERMISSIONS = 4102
+        private const val ACTION_END_CALL = "com.alaseelpro.medicalquality.END_CALL"
     }
 
     private lateinit var webView: WebView
+    private lateinit var speakerButton: Button
+    private lateinit var audioController: CallAudioController
     private var pendingWebPermission: PermissionRequest? = null
     private var biometricPromptVisible = false
     private var hasPassedInitialLock = false
     private var shouldRelockOnResume = false
-    private var savedAudioMode = AudioManager.MODE_NORMAL
-    private var savedSpeakerState = false
-    private var callAudioActive = false
-
-    private val audioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var callActive = false
+    private var speakerSelected = true
 
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -50,90 +54,91 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        audioController = CallAudioController(this) { route ->
+            speakerSelected = route == CallAudioController.Route.SPEAKER
+            updateSpeakerButton()
+        }
+        val root = FrameLayout(this)
         webView = WebView(this)
-        webView.layoutParams = android.view.ViewGroup.LayoutParams(
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT
-        )
-        setContentView(webView)
+        root.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        speakerButton = Button(this).apply {
+            text = "مكبر الصوت"
+            contentDescription = "تبديل بين مكبر الصوت وسماعة الأذن"
+            visibility = View.GONE
+            setOnClickListener { toggleSpeakerRoute() }
+        }
+        val buttonParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = (20 * resources.displayMetrics.density).toInt()
+        }
+        root.addView(speakerButton, buttonParams)
+        setContentView(root)
         configureWebView(savedInstanceState)
         showLocalLock()
+        handleIntent(intent)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(savedInstanceState: Bundle?) {
-        val settings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        settings.javaScriptCanOpenWindowsAutomatically = false
-        settings.setSupportMultipleWindows(false)
-        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(webView, true)
             flush()
         }
-
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
-            ): Boolean {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
-                return if (isTrusted(uri)) {
-                    false
-                } else {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    }
-                    true
-                }
+                if (isTrusted(uri)) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                return true
             }
         }
-
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
-                    if (request.origin.toString().trimEnd('/') != TRUSTED_ORIGIN ||
-                        request.resources.any { it !in setOf(
-                            PermissionRequest.RESOURCE_VIDEO_CAPTURE,
-                            PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                        ) }
+                    val origin = request.origin
+                    val resources = request.resources.toSet()
+                    if (!isTrustedOrigin(origin) || resources.isEmpty() ||
+                        resources.any { it !in ALLOWED_WEB_RESOURCES }
                     ) {
                         request.deny()
                         return@runOnUiThread
                     }
+                    pendingWebPermission?.takeIf { it !== request }?.deny()
                     pendingWebPermission = request
                     val required = buildList {
-                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources) {
-                            add(Manifest.permission.CAMERA)
-                        }
-                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources) {
-                            add(Manifest.permission.RECORD_AUDIO)
-                        }
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in resources) add(Manifest.permission.CAMERA)
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in resources) add(Manifest.permission.RECORD_AUDIO)
                     }.distinct()
                     val missing = required.filter {
-                        ContextCompat.checkSelfPermission(this@MainActivity, it) !=
-                            PackageManager.PERMISSION_GRANTED
+                        ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED
                     }
-                    if (missing.isEmpty()) {
-                        completeWebPermissionRequest()
-                    } else {
-                        mediaPermissionLauncher.launch(missing.toTypedArray())
-                    }
+                    if (missing.isEmpty()) completeWebPermissionRequest()
+                    else mediaPermissionLauncher.launch(missing.toTypedArray())
                 }
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest) {
-                if (pendingWebPermission == request) pendingWebPermission = null
+                if (pendingWebPermission === request) pendingWebPermission = null
             }
         }
-
         installOriginRestrictedBridge()
         if (savedInstanceState == null) webView.loadUrl(ADMIN_URL)
         else webView.restoreState(savedInstanceState)
@@ -141,32 +146,42 @@ class MainActivity : FragmentActivity() {
 
     private fun installOriginRestrictedBridge() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
-        WebViewCompat.addWebMessageListener(
-            webView,
-            BRIDGE_NAME,
-            setOf(TRUSTED_ORIGIN)
-        ) { _, message, sourceOrigin, isMainFrame, _ ->
-            if (!isMainFrame || sourceOrigin.toString().trimEnd('/') != TRUSTED_ORIGIN) return@addWebMessageListener
-            val payload = runCatching { JSONObject(message.data ?: return@addWebMessageListener) }.getOrNull()
-                ?: return@addWebMessageListener
-            when (payload.optString("type")) {
-                "setAudioRoute" -> {
-                    when (payload.optString("route")) {
-                        "speaker" -> setAudioRoute(true)
-                        "earpiece" -> setAudioRoute(false)
-                    }
+        WebViewCompat.addWebMessageListener(webView, BRIDGE_NAME, setOf(TRUSTED_ORIGIN)) {
+                _, message, sourceOrigin, isMainFrame, _ ->
+            if (!isMainFrame || !isTrustedOrigin(sourceOrigin)) return@addWebMessageListener
+            val raw = message.data ?: return@addWebMessageListener
+            val payload = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
+            when (BridgeMessage.parse(payload)) {
+                is BridgeMessage.CallState -> {
+                    val active = (BridgeMessage.parse(payload) as BridgeMessage.CallState).active
+                    if (active) beginCall() else endCall()
                 }
-                "onCallStateChanged" -> {
-                    setCallAudioActive(payload.optBoolean("active", false))
+                is BridgeMessage.AudioRoute -> {
+                    val route = (BridgeMessage.parse(payload) as BridgeMessage.AudioRoute).route
+                    if (callActive) audioController.select(route)
                 }
+                BridgeMessage.NativeReady -> Unit
+                null -> Unit
             }
+        }
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('native-container-ready',{detail:{platform:'android'}}));",
+                null
+            )
         }
     }
 
+    private fun isTrustedOrigin(uri: Uri): Boolean {
+        val trusted = Uri.parse(TRUSTED_ORIGIN)
+        return uri.scheme == trusted.scheme && uri.host == trusted.host && effectivePort(uri) == effectivePort(trusted)
+    }
+
+    private fun effectivePort(uri: Uri): Int =
+        if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
+
     private fun isTrusted(uri: Uri): Boolean =
-        uri.scheme == "https" &&
-            uri.host == Uri.parse(TRUSTED_ORIGIN).host &&
-            uri.port == Uri.parse(TRUSTED_ORIGIN).port
+        isTrustedOrigin(uri) && uri.path.orEmpty().isEmpty().not().let { true }
 
     private fun completeWebPermissionRequest() {
         val request = pendingWebPermission ?: return
@@ -174,36 +189,70 @@ class MainActivity : FragmentActivity() {
         val granted = request.resources.all { resource ->
             when (resource) {
                 PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-                        PackageManager.PERMISSION_GRANTED
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 PermissionRequest.RESOURCE_AUDIO_CAPTURE ->
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 else -> false
             }
         }
-        if (granted) request.grant(request.resources) else request.deny()
+        if (granted && !isFinishing && !isDestroyed) request.grant(request.resources) else request.deny()
     }
 
-    private fun setAudioRoute(useSpeaker: Boolean) {
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        audioManager.isSpeakerphoneOn = useSpeaker
+    private fun beginCall() {
+        if (callActive) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            dispatchNativeEvent("native-call-start-rejected")
+            return
+        }
+        try {
+            audioController.start()
+            val serviceIntent = Intent(this, CallForegroundService::class.java)
+                .setAction(CallForegroundService.ACTION_START)
+            ContextCompat.startForegroundService(this, serviceIntent)
+            callActive = true
+            speakerSelected = true
+            speakerButton.visibility = View.VISIBLE
+            updateSpeakerButton()
+            dispatchNativeEvent("native-call-audio-ready")
+        } catch (_: Exception) {
+            audioController.stop()
+            callActive = false
+            speakerButton.visibility = View.GONE
+            dispatchNativeEvent("native-call-start-rejected")
+        }
     }
 
-    private fun setCallAudioActive(active: Boolean) {
-        if (active == callAudioActive) return
-        if (active) {
-            savedAudioMode = audioManager.mode
-            @Suppress("DEPRECATION")
-            run { savedSpeakerState = audioManager.isSpeakerphoneOn }
-            callAudioActive = true
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        } else {
-            callAudioActive = false
-            @Suppress("DEPRECATION")
-            run { audioManager.isSpeakerphoneOn = savedSpeakerState }
-            audioManager.mode = savedAudioMode
+    private fun endCall() {
+        if (!callActive) return
+        callActive = false
+        speakerButton.visibility = View.GONE
+        audioController.stop()
+        stopService(Intent(this, CallForegroundService::class.java))
+        dispatchNativeEvent("native-call-ended")
+    }
+
+    private fun toggleSpeakerRoute() {
+        if (!callActive) return
+        val target = if (speakerSelected) CallAudioController.Route.EARPIECE else CallAudioController.Route.SPEAKER
+        if (audioController.select(target)) {
+            speakerSelected = target == CallAudioController.Route.SPEAKER
+            updateSpeakerButton()
+        }
+    }
+
+    private fun updateSpeakerButton() {
+        if (!::speakerButton.isInitialized) return
+        speakerButton.text = if (speakerSelected) "السبيكر: مفعّل" else "سماعة الأذن: مفعّلة"
+        speakerButton.isEnabled = callActive
+    }
+
+    private fun dispatchNativeEvent(name: String) {
+        if (!::webView.isInitialized || webView.isDestroyed) return
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('$name'));",
+                null
+            )
         }
     }
 
@@ -211,37 +260,47 @@ class MainActivity : FragmentActivity() {
         if (biometricPromptVisible) return
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            // Do not silently bypass the configured local lock when the device has no supported credential.
+        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             finish()
             return
         }
         biometricPromptVisible = true
-        val prompt = BiometricPrompt(
-            this,
-            ContextCompat.getMainExecutor(this),
+        webView.visibility = View.INVISIBLE
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     biometricPromptVisible = false
                     hasPassedInitialLock = true
                     shouldRelockOnResume = false
                     webView.visibility = View.VISIBLE
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('native-container-ready',{detail:{platform:'android'}}));",
+                        null
+                    )
                 }
-
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     biometricPromptVisible = false
                     if (!hasPassedInitialLock) finish()
                 }
-            }
-        )
-        webView.visibility = View.INVISIBLE
-        val info = BiometricPrompt.PromptInfo.Builder()
+            })
+        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
             .setTitle("قفل تطبيق إدارة الجودة الطبية")
             .setSubtitle("تحقق من هويتك لفتح التطبيق")
             .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(info)
+            .build())
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_END_CALL) {
+            if (::webView.isInitialized) dispatchNativeEvent("native-call-end-requested")
+            endCall()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onPause() {
@@ -251,7 +310,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (hasPassedInitialLock && shouldRelockOnResume) showLocalLock()
+        if (hasPassedInitialLock && shouldRelockOnResume && !callActive) showLocalLock()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -262,7 +321,8 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         pendingWebPermission?.deny()
         pendingWebPermission = null
-        if (callAudioActive) setCallAudioActive(false)
+        if (callActive) endCall()
+        if (::audioController.isInitialized) audioController.release()
         webView.apply {
             stopLoading()
             webChromeClient = null
@@ -270,5 +330,40 @@ class MainActivity : FragmentActivity() {
             destroy()
         }
         super.onDestroy()
+    }
+
+    private companion object WebResources {
+        val ALLOWED_WEB_RESOURCES = setOf(
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE,
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        )
+    }
+}
+
+private sealed interface BridgeMessage {
+    data class CallState(val active: Boolean) : BridgeMessage
+    data class AudioRoute(val route: CallAudioController.Route) : BridgeMessage
+    data object NativeReady : BridgeMessage
+
+    companion object {
+        fun parse(json: JSONObject): BridgeMessage? {
+            val keys = json.keys().asSequence().toSet()
+            return when (json.optString("type")) {
+                "onCallStateChanged" -> {
+                    if (keys != setOf("type", "active") || !json.has("active") ||
+                        json.opt("active") !is Boolean
+                    ) null else CallState(json.getBoolean("active"))
+                }
+                "setAudioRoute" -> {
+                    if (keys != setOf("type", "route")) null else when (json.optString("route")) {
+                        "speaker" -> AudioRoute(CallAudioController.Route.SPEAKER)
+                        "earpiece" -> AudioRoute(CallAudioController.Route.EARPIECE)
+                        else -> null
+                    }
+                }
+                "nativeReady" -> if (keys == setOf("type")) NativeReady else null
+                else -> null
+            }
+        }
     }
 }
