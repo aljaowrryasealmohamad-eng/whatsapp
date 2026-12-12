@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - "medical-quality-android/bootstrap"
+      - "medical-quality-android/call-integration"
+    paths:
+      - "medical-quality-android/**"
+      - ".github/workflows/medical-quality-android-build.yml"
+  pull_request:
+    branches:
+      - "medical-quality-android/bootstrap"
     paths:
       - "medical-quality-android/**"
       - ".github/workflows/medical-quality-android-build.yml"
