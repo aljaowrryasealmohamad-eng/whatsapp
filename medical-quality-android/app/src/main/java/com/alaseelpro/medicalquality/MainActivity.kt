@@ -47,6 +47,8 @@ class MainActivity : FragmentActivity() {
     private val callState = CallLifecycleState()
     private val callActive: Boolean get() = callState.isActive
     private var speakerSelected = true
+    private var pageLoaded = false
+    private val pendingNativeEvents = linkedSetOf<String>()
 
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -104,6 +106,17 @@ class MainActivity : FragmentActivity() {
             flush()
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                if (isTrusted(Uri.parse(url))) {
+                    pageLoaded = true
+                    val queued = pendingNativeEvents.toList()
+                    pendingNativeEvents.clear()
+                    queued.forEach { dispatchNativeEvent(it) }
+                    dispatchNativeEvent("native-container-ready")
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (isTrusted(uri)) return false
@@ -179,8 +192,7 @@ class MainActivity : FragmentActivity() {
     private fun effectivePort(uri: Uri): Int =
         if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
 
-    private fun isTrusted(uri: Uri): Boolean =
-        isTrustedOrigin(uri) && uri.path.orEmpty().isEmpty().not().let { true }
+    private fun isTrusted(uri: Uri): Boolean = isTrustedOrigin(uri)
 
     private fun completeWebPermissionRequest() {
         val request = pendingWebPermission ?: return
@@ -246,6 +258,10 @@ class MainActivity : FragmentActivity() {
 
     private fun dispatchNativeEvent(name: String) {
         if (!::webView.isInitialized || webView.isDestroyed) return
+        if (!pageLoaded) {
+            pendingNativeEvents.add(name)
+            return
+        }
         webView.post {
             webView.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('$name'));",
