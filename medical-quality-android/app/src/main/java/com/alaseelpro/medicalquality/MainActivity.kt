@@ -32,6 +32,10 @@ class MainActivity : FragmentActivity() {
         const val ADMIN_URL = "$TRUSTED_ORIGIN/admin/"
         private const val BRIDGE_NAME = "AndroidBridge"
         private const val ACTION_END_CALL = "com.alaseelpro.medicalquality.END_CALL"
+        private val ALLOWED_WEB_RESOURCES = setOf(
+            PermissionRequest.RESOURCE_VIDEO_CAPTURE,
+            PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        )
     }
 
     private lateinit var webView: WebView
