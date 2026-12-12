@@ -48,11 +48,19 @@ class MainActivity : FragmentActivity() {
     private val callActive: Boolean get() = callState.isActive
     private var speakerSelected = true
     private var pageLoaded = false
+    private var pendingNotificationPermission = false
     private val pendingNativeEvents = linkedSetOf<String>()
 
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             completeWebPermissionRequest()
+        }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            pendingNotificationPermission = false
+            if (granted) startCallInfrastructure()
+            else dispatchNativeEvent("native-call-start-rejected")
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -210,12 +218,23 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun beginCall() {
-        if (callActive) return
+        if (callActive || pendingNotificationPermission) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             dispatchNativeEvent("native-call-start-rejected")
             return
         }
-        if (!callState.begin()) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        startCallInfrastructure()
+    }
+
+    private fun startCallInfrastructure() {
+        if (callActive || !callState.begin()) return
         try {
             if (!audioController.start()) throw IllegalStateException("No supported communication route")
             val serviceIntent = Intent(this, CallForegroundService::class.java)
