@@ -1,18 +1,40 @@
-# تطبيق إدارة الجودة الطبية (Android Admin App)
+# تطبيق إدارة الجودة الطبية — Android
 
-## اسم المشروع
-**تطبيق إدارة الجودة الطبية (Android Admin App)**
+تطبيق Android أصلي بـ Kotlin يعرض لوحة الإدارة الحية داخل WebView واحد، مع جلسة خادمية محفوظة في مخزن WebView فقط وقفل محلي اختياري عبر BiometricPrompt.
 
-## الهدف
-إنشاء تطبيق أندرويد أصلي باستخدام Kotlin، يعتمد على WebView مع Native Bridge لعرض واجهة الإدارة الحية مباشرةً من Render، بحيث تنعكس تحديثات واجهة الويب فوراً داخل التطبيق دون الحاجة إلى إصدار تحديث جديد للتطبيق عند كل تغيير في الواجهة.
+## عقد الاتصال المعتمد
 
-يدعم التطبيق عند تنفيذ مرحلة التطوير:
-1. تسجيل الدخول لمرة واحدة مع حفظ الجلسة بصورة دائمة.
-2. القفل بالبصمة أو رمز قفل الجوال باستخدام `BiometricPrompt` عند فتح التطبيق أو العودة من الخلفية.
-3. أذونات الكاميرا والميكروفون والوسائط اللازمة لمكالمات WebRTC وWSS Relay.
-4. إنشاء ملف `APK` تلقائياً عبر GitHub Actions.
+- لوحة الإدارة: `https://YOUR-RENDER-DOMAIN.onrender.com/admin/`
+- الأصل الوحيد الموثوق: `https://YOUR-RENDER-DOMAIN.onrender.com`
+- يجب استبدال `YOUR-RENDER-DOMAIN` باسم مضيف Render الإنتاجي قبل التوزيع. لا يوجد عنوان إنتاجي فعلي ضمن هذا المستودع، لذلك لم يتم تخمينه.
+- الروابط ذات الأصول الأخرى تفتح في متصفح النظام.
 
-## الحالة الحالية
-**بانتظار استلام عقد الربط التقني (Handoff Contract)** من مستودع الويب (`medical-quality`) لتحديد الروابط، وآلية الجلسة، وتواقيع `window.AndroidBridge` بدقة قبل بدء كتابة الكود.
+## الجلسة والحماية المحلية
 
-لا يبدأ تنفيذ كود Kotlin أو ملفات Build أو إعدادات التطبيق قبل استلام عقد الربط التقني الكامل واعتماده.
+يقبل WebView ملفات الارتباط ويُبقيها في CookieManager مع DOM Storage وDatabase Storage. لا يقرأ التطبيق `qualityhub_session` أو `qualityhub_csrf` ولا ينسخهما إلى Kotlin أو SharedPreferences. جلسة الخادم مدتها ثماني ساعات وفق العقد المقدم؛ القفل الحيوي طبقة محلية مستقلة ولا ينشئ جلسة خادمية أو يمددها.
+
+يتطلب الجهاز وسيلة مصادقة مدعومة من `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`. عند عدم توفرها، لا يتجاوز التطبيق القفل بصمت.
+
+## الوسائط وNative Bridge
+
+لا تُمنح أذونات WebView إلا لطلبات الكاميرا/الميكروفون القادمة من الأصل الموثوق وبعد موافقة أذونات Android Runtime. الجسر يستخدم `WebViewCompat.addWebMessageListener` مع قيد الأصل والإطار الرئيسي، ويستقبل:
+- `{"type":"setAudioRoute","route":"speaker"}` أو `"earpiece"`
+- `{"type":"onCallStateChanged","active":true}`
+
+هذه واجهة هيكلية لاستقبال أحداث المرحلة الثانية؛ لا يدّعي التطبيق أن واجهة الويب الحالية ترسل هذه الرسائل بالفعل. يجب أن يرسل الطرف الويب JSON عبر `window.AndroidBridge.postMessage(...)` عند اعتماد التكامل.
+
+## البناء محلياً
+
+يتطلب JDK 17 وAndroid SDK Platform 35 وGradle 8.11:
+
+```bash
+cd medical-quality-android
+gradle --no-daemon :app:assembleDebug
+gradle --no-daemon :app:testDebugUnitTest
+```
+
+ناتج APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+## النطاق
+
+لا يتضمن هذا المشروع تعديلات على خادم الجودة الطبية أو API أو Service Workers أو إعدادات Render. ولا ينقل Cookie إلى طبقة Kotlin أو تخزين التطبيق.
