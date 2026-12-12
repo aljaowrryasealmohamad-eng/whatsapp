@@ -44,7 +44,8 @@ class MainActivity : FragmentActivity() {
     private var biometricPromptVisible = false
     private var hasPassedInitialLock = false
     private var shouldRelockOnResume = false
-    private var callActive = false
+    private val callState = CallLifecycleState()
+    private val callActive: Boolean get() = callState.isActive
     private var speakerSelected = true
 
     private val mediaPermissionLauncher =
@@ -202,27 +203,26 @@ class MainActivity : FragmentActivity() {
             dispatchNativeEvent("native-call-start-rejected")
             return
         }
+        if (!callState.begin()) return
         try {
-            audioController.start()
+            if (!audioController.start()) throw IllegalStateException("No supported communication route")
             val serviceIntent = Intent(this, CallForegroundService::class.java)
                 .setAction(CallForegroundService.ACTION_START)
             ContextCompat.startForegroundService(this, serviceIntent)
-            callActive = true
             speakerSelected = true
             speakerButton.visibility = View.VISIBLE
             updateSpeakerButton()
             dispatchNativeEvent("native-call-audio-ready")
         } catch (_: Exception) {
             audioController.stop()
-            callActive = false
+            callState.end()
             speakerButton.visibility = View.GONE
             dispatchNativeEvent("native-call-start-rejected")
         }
     }
 
     private fun endCall() {
-        if (!callActive) return
-        callActive = false
+        if (!callState.end()) return
         speakerButton.visibility = View.GONE
         audioController.stop()
         stopService(Intent(this, CallForegroundService::class.java))
@@ -333,7 +333,7 @@ class MainActivity : FragmentActivity() {
 
 }
 
-private sealed interface BridgeMessage {
+internal sealed interface BridgeMessage {
     data class CallState(val active: Boolean) : BridgeMessage
     data class AudioRoute(val route: CallAudioController.Route) : BridgeMessage
     data object NativeReady : BridgeMessage
