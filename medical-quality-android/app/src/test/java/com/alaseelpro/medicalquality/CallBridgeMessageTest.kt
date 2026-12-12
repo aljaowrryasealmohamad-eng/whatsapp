@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CallBridgeMessageTest {
+    @Test fun duplicateStartAndEndEventsAreIdempotent() {
+        val state = CallLifecycleState()
+        assertTrue(state.begin())
+        assertFalse(state.begin())
+        assertTrue(state.isActive)
+        assertTrue(state.end())
+        assertFalse(state.end())
+        assertFalse(state.isActive)
+    }
+
     @Test fun acceptsCallStartAndEndOnlyWithBooleanActive() {
         assertEquals(BridgeMessage.CallState(true), BridgeMessage.parse(JSONObject("""{"type":"onCallStateChanged","active":true}""")))
         assertEquals(BridgeMessage.CallState(false), BridgeMessage.parse(JSONObject("""{"type":"onCallStateChanged","active":false}""")))
