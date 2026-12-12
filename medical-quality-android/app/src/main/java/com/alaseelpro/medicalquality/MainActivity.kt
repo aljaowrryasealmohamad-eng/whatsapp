@@ -277,7 +277,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun dispatchNativeEvent(name: String) {
-        if (!::webView.isInitialized || webView.isDestroyed) return
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
         if (!pageLoaded) {
             pendingNativeEvents.add(name)
             return
