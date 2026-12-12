@@ -632,7 +632,7 @@ internal sealed interface BridgeMessage {
     companion object {
         private const val MAX_BASE64_CHARS = 28_000_000
         private fun validFileName(value: String) =
-            value.isNotBlank() && value.length <= 180 && !value.contains('/') &&
+            value.isNotBlank() && value !in setOf(".", "..") && value.length <= 180 && !value.contains('/') &&
                 !value.contains('\\') && value.none { it.code < 32 }
 
         fun parse(json: JSONObject): BridgeMessage? {
