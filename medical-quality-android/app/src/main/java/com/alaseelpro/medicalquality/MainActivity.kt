@@ -26,7 +26,7 @@ import org.json.JSONObject
 class MainActivity : FragmentActivity() {
     companion object {
         // Replace only with the production Render host supplied by the service owner.
-        const val TRUSTED_ORIGIN = "https://YOUR-RENDER-DOMAIN.onrender.com"
+        const val TRUSTED_ORIGIN = "https://alaseelpro-production.onrender.com"
         const val ADMIN_URL = "$TRUSTED_ORIGIN/admin/"
         private const val BRIDGE_NAME = "AndroidBridge"
         private const val REQUEST_MEDIA_PERMISSIONS = 4102
