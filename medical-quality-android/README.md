@@ -42,3 +42,29 @@ gradle --no-daemon :app:testDebugUnitTest
 ## النطاق
 
 لا يتضمن هذا المشروع تعديلات على خادم الجودة الطبية أو API أو Service Workers أو إعدادات Render. ولا ينقل Cookie إلى طبقة Kotlin أو تخزين التطبيق.
+
+
+## Native call integration (review branch)
+
+- `AndroidBridge` accepts only exact JSON schemas from the trusted origin and main frame:
+  - `{"type":"onCallStateChanged","active":true|false}`
+  - `{"type":"setAudioRoute","route":"speaker"|"earpiece"}`
+- `CallAudioController` snapshots the previous audio mode/device, selects the speaker by default, supports Android 12+ communication-device routing, uses the legacy speakerphone API only below Android 12, and restores the previous route on cleanup.
+- `CallForegroundService` is started only after the call-active event and the Android microphone permission check. It declares the microphone foreground-service type and shows a persistent notification with an end-call action.
+- The native speaker control is displayed only while the call is active.
+- The local biometric gate remains enabled. During an active call, background/foreground transitions do not prompt over the ongoing call; the lock is reconsidered on resume after the call has ended.
+- The trusted page receives `native-container-ready` after it finishes loading. The web application must listen for this event and hide only its PWA-install UI inside the native shell. No web/API/Render files are changed in this branch.
+
+### Web-side event contract still required
+
+The web call implementation must send the two JSON bridge messages above from the main frame of the trusted origin:
+- Set `active:true` only when the call is actually connected and media tracks are live.
+- Set `active:false` on hang-up, decline, cancellation, terminal failure, or final disconnect (not on a transient reconnect attempt).
+- Listen for `native-call-end-requested` to perform the real WebRTC/application hang-up.
+- Listen for `native-container-ready` and hide only the PWA install button/instructions in the native shell. Do not disable Service Worker or PWA update behavior.
+
+The native notification action can request a web hang-up, but cannot terminate the remote WebRTC session by itself if the web app does not implement that event listener.
+
+### Device validation required before release
+
+CI unit tests and APK compilation do not prove WebRTC microphone uplink, remote playback, routing, Bluetooth handoff, lock-screen continuity, or background behavior. Those require two physical Android devices and a real call. Record the device models/Android versions and results for each scenario before declaring field validation complete.
