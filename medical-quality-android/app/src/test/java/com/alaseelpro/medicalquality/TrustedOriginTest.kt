@@ -7,7 +7,7 @@ class TrustedOriginTest {
     @Test
     fun adminUrlUsesOnlyConfiguredTrustedOrigin() {
         assertEquals(
-            "https://YOUR-RENDER-DOMAIN.onrender.com/admin/",
+            "https://alaseelpro-production.onrender.com/admin/",
             MainActivity.ADMIN_URL
         )
     }
