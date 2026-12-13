@@ -99,21 +99,13 @@ jobs:
 
       - name: Build official-ID debug APK
         working-directory: medical-quality-android
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # Use the sanitized signing values exported by the verification step.
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Build signed release APK
         if: steps.signing.outputs.has_signing == 'true'
         working-directory: medical-quality-android
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # Use the sanitized signing values exported by the verification step.
         run: gradle --no-daemon :app:assembleRelease
 
       # Never publish the temporary runner-debug-signed APK. This prevents a
