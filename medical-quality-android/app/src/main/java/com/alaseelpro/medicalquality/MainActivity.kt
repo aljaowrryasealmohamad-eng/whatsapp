@@ -606,11 +606,20 @@ class MainActivity : FragmentActivity() {
 
     private fun startScreenShare() {
         if (screenShareRequestPending || ScreenCaptureService.isRunning) return
+        if (!isTrusted(Uri.parse(webView.url ?: ""))) return
+
+        // The trusted web call UI sends this command only after WebRTC connects.
+        // Reconcile native state when a call-state event was missed or used
+        // another supported payload shape.
+        if (!callActive) startCallInfrastructure()
         if (!callActive) {
-            dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", "ابدأ المكالمة قبل مشاركة الشاشة").toString())
+            dispatchNativeEvent(
+                "native-screen-share-failed",
+                JSONObject().put("message", "تعذر تهيئة خدمة المكالمة لمشاركة الشاشة").toString()
+            )
             return
         }
-        if (!isTrusted(Uri.parse(webView.url ?: ""))) return
+
         screenShareRequestPending = true
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
@@ -752,9 +761,29 @@ internal sealed interface BridgeMessage {
         fun parse(json: JSONObject): BridgeMessage? {
             val keys = json.keys().asSequence().toSet()
             return when (json.optString("type")) {
-                "onCallStateChanged" ->
-                    if (keys != setOf("type", "active") || json.opt("active") !is Boolean) null
-                    else CallState(json.getBoolean("active"))
+                "onCallStateChanged" -> {
+                    val allowedKeys = setOf("type", "active", "inCall", "connected", "state")
+                    if (!keys.contains("type") || !keys.all { it in allowedKeys }) return null
+
+                    val booleanSignals = listOf("active", "inCall", "connected")
+                        .filter { json.has(it) }
+                        .map { key ->
+                            if (json.opt(key) !is Boolean) return null
+                            json.getBoolean(key)
+                        }
+                    val stateSignal = if (json.has("state")) {
+                        val state = json.opt("state")
+                        if (state !is String) return null
+                        when (state.trim().lowercase()) {
+                            "connected", "active" -> true
+                            "disconnected", "ended", "inactive", "idle", "failed" -> false
+                            else -> return null
+                        }
+                    } else null
+
+                    if (booleanSignals.isEmpty() && stateSignal == null) null
+                    else CallState(booleanSignals.any { it } || stateSignal == true)
+                }
                 "setAudioRoute" -> if (keys != setOf("type", "route")) null else when (json.optString("route")) {
                     "speaker" -> AudioRoute(CallAudioController.Route.SPEAKER)
                     "earpiece" -> AudioRoute(CallAudioController.Route.EARPIECE)
