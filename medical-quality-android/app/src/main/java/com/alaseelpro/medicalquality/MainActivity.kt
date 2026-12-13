@@ -11,6 +11,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import android.os.Build
 import android.os.Bundle
 import android.print.PrintAttributes
@@ -44,6 +45,7 @@ class MainActivity : FragmentActivity() {
         const val TRUSTED_ORIGIN = "https://alaseelpro-production.onrender.com"
         const val ADMIN_URL = "$TRUSTED_ORIGIN/admin/"
         private const val BRIDGE_NAME = "AndroidBridge"
+        private const val TAG = "MedicalQualityNative"
         private const val ACTION_END_CALL = "com.alaseelpro.medicalquality.END_CALL"
         private const val FILE_NOTIFICATION_CHANNEL = "native_files"
         private const val FILE_NOTIFICATION_ID = 4107
@@ -172,7 +174,6 @@ class MainActivity : FragmentActivity() {
                     val queued = pendingNativeEvents.toList()
                     pendingNativeEvents.clear()
                     queued.forEach { dispatchNativeEvent(it) }
-                    dispatchNativeEvent("native-container-ready")
                 }
             }
 
@@ -261,6 +262,10 @@ class MainActivity : FragmentActivity() {
                 _, message, sourceOrigin, isMainFrame, _ ->
             if (!isMainFrame || !isTrustedOrigin(sourceOrigin)) return@addWebMessageListener
             val raw = message.data ?: return@addWebMessageListener
+            val messageType = runCatching { JSONObject(raw).optString("type") }.getOrNull()
+            if (messageType == "setAudioRoute" || messageType == "startScreenShare") {
+                Log.d(TAG, "Received web command: $messageType payload=$raw")
+            }
             val payload = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
             when (val messageState = BridgeMessage.parse(payload)) {
                 is BridgeMessage.CallState -> {
@@ -279,12 +284,7 @@ class MainActivity : FragmentActivity() {
                 null -> Unit
             }
         }
-        webView.post {
-            webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('native-container-ready',{detail:{platform:'android'}}));",
-                null
-            )
-        }
+        // The bridge is announced from onPageFinished after its capabilities are installed.
     }
 
     private fun isTrustedOrigin(uri: Uri): Boolean =
@@ -328,7 +328,31 @@ class MainActivity : FragmentActivity() {
     private fun installWebNativeCommands() {
         val script = """
             (function() {
-              if (window.__nativeCapabilitiesInstalled || !window.AndroidBridge) return;
+              var bridge = window.AndroidBridge;
+              if (!bridge) return;
+              bridge.capabilities = { screenCapture: true };
+              function announceNativeReady() {
+                bridge.capabilities = { screenCapture: true };
+                window.dispatchEvent(new CustomEvent('native-container-ready', {
+                  detail: { platform: 'android', capabilities: { screenCapture: true } }
+                }));
+              }
+              if (!window.__nativeReadyHookInstalled) {
+                window.__nativeReadyHookInstalled = true;
+                ['pushState', 'replaceState'].forEach(function(method) {
+                  var original = history[method];
+                  history[method] = function() {
+                    var result = original.apply(this, arguments);
+                    announceNativeReady();
+                    return result;
+                  };
+                });
+                window.addEventListener('popstate', announceNativeReady);
+                window.addEventListener('hashchange', announceNativeReady);
+              }
+              announceNativeReady();
+              window.setTimeout(announceNativeReady, 1000);
+              if (window.__nativeCapabilitiesInstalled) return;
               window.__nativeCapabilitiesInstalled = true;
               function saveUrl(url, name) {
                 fetch(url).then(function(r) { return r.blob(); }).then(function(blob) {
@@ -514,11 +538,13 @@ class MainActivity : FragmentActivity() {
             return
         }
         webView.post {
-            val detail = if (name == "native-container-ready") "{platform:'android'}" else "{}"
-            webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('$name',{detail:$detail}));",
-                null
-            )
+            val script = if (name == "native-container-ready") {
+                "window.AndroidBridge && (window.AndroidBridge.capabilities = {screenCapture:true});" +
+                    "window.dispatchEvent(new CustomEvent('native-container-ready', {detail:{platform:'android', capabilities:{screenCapture:true}}}));"
+            } else {
+                "window.dispatchEvent(new CustomEvent('$name',{detail:{}}));"
+            }
+            webView.evaluateJavascript(script, null)
         }
     }
 
@@ -545,7 +571,8 @@ class MainActivity : FragmentActivity() {
                     shouldRelockOnResume = false
                     webView.visibility = View.VISIBLE
                     webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('native-container-ready',{detail:{platform:'android'}}));",
+                        "window.AndroidBridge && (window.AndroidBridge.capabilities = {screenCapture:true});" +
+                            "window.dispatchEvent(new CustomEvent('native-container-ready', {detail:{platform:'android', capabilities:{screenCapture:true}}}));",
                         null
                     )
                 }
