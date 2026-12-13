@@ -6,6 +6,7 @@ import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.media.projection.MediaProjectionManager
 import android.app.PendingIntent
 import android.content.ClipData
 import android.content.Intent
@@ -47,6 +48,7 @@ class MainActivity : FragmentActivity() {
         private const val BRIDGE_NAME = "AndroidBridge"
         private const val TAG = "MedicalQualityNative"
         private const val ACTION_END_CALL = "com.alaseelpro.medicalquality.END_CALL"
+        private const val ACTION_STOP_SCREEN_SHARE = "com.alaseelpro.medicalquality.STOP_SCREEN_SHARE"
         private const val FILE_NOTIFICATION_CHANNEL = "native_files"
         private const val FILE_NOTIFICATION_ID = 4107
         private val ALLOWED_WEB_RESOURCES = setOf(
@@ -71,7 +73,8 @@ class MainActivity : FragmentActivity() {
     private var speakerSelected = true
     private var pageLoaded = false
     private var pendingNotificationPermission = false
-    private val pendingNativeEvents = linkedSetOf<String>()
+    private val pendingNativeEvents = linkedMapOf<String, String>()
+    private var screenShareRequestPending = false
 
     private val mediaPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -90,6 +93,30 @@ class MainActivity : FragmentActivity() {
             val pending = pendingFileNotification
             pendingFileNotification = null
             if (granted && pending != null) showFileReadyNotification(pending.first, pending.second, pending.third)
+        }
+
+
+    private val screenCaptureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            screenShareRequestPending = false
+            if (!callActive || !isTrusted(Uri.parse(webView.url ?: ""))) {
+                dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", "انتهت المكالمة أو غادرت الصفحة قبل منح الإذن").toString())
+                return@registerForActivityResult
+            }
+            if (result.resultCode != RESULT_OK || result.data == null) {
+                dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", "رفض المستخدم إذن مشاركة الشاشة").toString())
+                return@registerForActivityResult
+            }
+            try {
+                val service = Intent(this, ScreenCaptureService::class.java).apply {
+                    action = ScreenCaptureService.ACTION_START
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+                }
+                ContextCompat.startForegroundService(this, service)
+            } catch (error: Exception) {
+                dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", error.message ?: "تعذر بدء خدمة مشاركة الشاشة").toString())
+            }
         }
 
     private val fileChooserLauncher =
@@ -142,6 +169,24 @@ class MainActivity : FragmentActivity() {
         }
         root.addView(speakerButton, buttonParams)
         setContentView(root)
+        ScreenShareFrameBus.onFrame = { frame ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && pageLoaded && isTrusted(Uri.parse(webView.url ?: ""))) {
+                    webView.evaluateJavascript(
+                        "window.__nativeScreenShareFrame && window.__nativeScreenShareFrame(" + JSONObject.quote(frame) + ");",
+                        null
+                    )
+                }
+            }
+        }
+        ScreenShareFrameBus.onStopped = { reason ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    if (reason != null) dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", reason).toString())
+                    else webView.evaluateJavascript("window.__nativeScreenShareStopped && window.__nativeScreenShareStopped();", null)
+                }
+            }
+        }
         configureWebView(savedInstanceState)
         showLocalLock()
         handleIntent(intent)
@@ -166,6 +211,12 @@ class MainActivity : FragmentActivity() {
             flush()
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pageLoaded = false
+                if (!isTrusted(Uri.parse(url))) stopScreenShare(notifyWeb = false)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 if (isTrusted(Uri.parse(url))) {
@@ -173,13 +224,14 @@ class MainActivity : FragmentActivity() {
                     pageLoaded = true
                     val queued = pendingNativeEvents.toList()
                     pendingNativeEvents.clear()
-                    queued.forEach { dispatchNativeEvent(it) }
+                    queued.forEach { (name, detail) -> dispatchNativeEvent(name, detail) }
                 }
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
                 if (isTrusted(uri)) return false
+                stopScreenShare(notifyWeb = false)
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 return true
             }
@@ -280,6 +332,8 @@ class MainActivity : FragmentActivity() {
                 )
                 is BridgeMessage.ShareContent -> shareContent(messageState.title, messageState.text)
                 BridgeMessage.PrintPage -> printPage()
+                BridgeMessage.StartScreenShare -> startScreenShare()
+                BridgeMessage.StopScreenShare -> stopScreenShare()
                 BridgeMessage.NativeReady -> Unit
                 null -> Unit
             }
@@ -326,15 +380,18 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun installWebNativeCommands() {
+        val adapter = assets.open("native-screen-share.js").bufferedReader().use { it.readText() }
+        webView.evaluateJavascript(adapter, null)
         val script = """
             (function() {
               var bridge = window.AndroidBridge;
               if (!bridge) return;
-              bridge.capabilities = { screenCapture: true };
+              var captureSupported = typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+              bridge.capabilities = { screenCapture: captureSupported };
               function announceNativeReady() {
-                bridge.capabilities = { screenCapture: true };
+                bridge.capabilities = { screenCapture: captureSupported };
                 window.dispatchEvent(new CustomEvent('native-container-ready', {
-                  detail: { platform: 'android', capabilities: { screenCapture: true } }
+                  detail: { platform: 'android', capabilities: { screenCapture: captureSupported } }
                 }));
               }
               if (!window.__nativeReadyHookInstalled) {
@@ -510,6 +567,7 @@ class MainActivity : FragmentActivity() {
 
     private fun endCall() {
         if (!callState.end()) return
+        stopScreenShare()
         speakerButton.visibility = View.GONE
         audioController.stop()
         stopService(Intent(this, CallForegroundService::class.java))
@@ -531,20 +589,44 @@ class MainActivity : FragmentActivity() {
         speakerButton.isEnabled = callActive
     }
 
-    private fun dispatchNativeEvent(name: String) {
+    private fun dispatchNativeEvent(name: String, detailJson: String = "{}") {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         if (!pageLoaded) {
-            pendingNativeEvents.add(name)
+            pendingNativeEvents[name] = detailJson
             return
         }
         webView.post {
-            val script = if (name == "native-container-ready") {
-                "window.AndroidBridge && (window.AndroidBridge.capabilities = {screenCapture:true});" +
-                    "window.dispatchEvent(new CustomEvent('native-container-ready', {detail:{platform:'android', capabilities:{screenCapture:true}}}));"
-            } else {
-                "window.dispatchEvent(new CustomEvent('$name',{detail:{}}));"
-            }
-            webView.evaluateJavascript(script, null)
+            if (isFinishing || isDestroyed || !isTrusted(Uri.parse(webView.url ?: ""))) return@post
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent(" + JSONObject.quote(name) + ",{detail:" + detailJson + "}));",
+                null
+            )
+        }
+    }
+
+    private fun startScreenShare() {
+        if (screenShareRequestPending || ScreenCaptureService.isRunning) return
+        if (!callActive) {
+            dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", "ابدأ المكالمة قبل مشاركة الشاشة").toString())
+            return
+        }
+        if (!isTrusted(Uri.parse(webView.url ?: ""))) return
+        screenShareRequestPending = true
+        try {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+        } catch (error: Exception) {
+            screenShareRequestPending = false
+            dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", error.message ?: "تعذر طلب إذن مشاركة الشاشة").toString())
+        }
+    }
+
+    private fun stopScreenShare(notifyWeb: Boolean = true) {
+        screenShareRequestPending = false
+        runCatching { stopService(Intent(this, ScreenCaptureService::class.java)) }
+        if (notifyWeb && ::webView.isInitialized && !isFinishing && !isDestroyed) {
+            if (pageLoaded) webView.evaluateJavascript("window.__nativeScreenShareStopped && window.__nativeScreenShareStopped();", null)
+            else pendingNativeEvents["native-screen-share-stopped"] = "{}"
         }
     }
 
@@ -589,6 +671,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_STOP_SCREEN_SHARE) {
+            stopScreenShare()
+            return
+        }
         if (intent?.action == ACTION_END_CALL) {
             if (::webView.isInitialized) dispatchNativeEvent("native-call-end-requested")
             if (callActive) endCall()
@@ -625,6 +711,9 @@ class MainActivity : FragmentActivity() {
         cameraOutputFile?.delete()
         cameraOutputFile = null
         cameraOutputUri = null
+        stopScreenShare(notifyWeb = false)
+        ScreenShareFrameBus.onFrame = null
+        ScreenShareFrameBus.onStopped = null
         if (callActive) endCall()
         if (::audioController.isInitialized) audioController.release()
         webView.apply {
@@ -654,6 +743,8 @@ internal sealed interface BridgeMessage {
     ) : FilePayload
     data class ShareContent(val title: String, val text: String) : BridgeMessage
     data object PrintPage : BridgeMessage
+    data object StartScreenShare : BridgeMessage
+    data object StopScreenShare : BridgeMessage
     data object NativeReady : BridgeMessage
 
     companion object {
@@ -691,6 +782,8 @@ internal sealed interface BridgeMessage {
                     else ShareContent(title, text)
                 }
                 "printPage" -> if (keys == setOf("type")) PrintPage else null
+                "startScreenShare" -> if (keys == setOf("type")) StartScreenShare else null
+                "stopScreenShare" -> if (keys == setOf("type")) StopScreenShare else null
                 "nativeReady" -> if (keys == setOf("type")) NativeReady else null
                 else -> null
             }

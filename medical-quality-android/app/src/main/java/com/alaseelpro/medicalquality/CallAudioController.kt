@@ -3,6 +3,8 @@ package com.alaseelpro.medicalquality
 import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 
@@ -23,6 +25,8 @@ class CallAudioController(
     private var previousSpeakerphone = false
     private var selectedRoute = Route.SPEAKER
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { }
 
     val currentRoute: Route get() = selectedRoute
 
@@ -35,6 +39,24 @@ class CallAudioController(
             @Suppress("DEPRECATION")
             run { previousSpeakerphone = audioManager.isSpeakerphoneOn }
         }
+        val focusGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener(focusListener)
+                .setAcceptsDelayedFocusGain(false)
+                .build()
+            focusRequest = request
+            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+        if (!focusGranted) return false
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         selectedRoute = Route.SPEAKER
         started = true
@@ -122,6 +144,13 @@ class CallAudioController(
             run { audioManager.isSpeakerphoneOn = previousSpeakerphone }
         }
         audioManager.mode = previousMode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            focusRequest = null
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(focusListener)
+        }
         previousCommunicationDevice = null
         onRouteChanged(Route.SPEAKER)
     }
