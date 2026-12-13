@@ -33,8 +33,6 @@ import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.webkit.WebViewCompat
@@ -65,9 +63,6 @@ class MainActivity : FragmentActivity() {
     private var cameraOutputUri: Uri? = null
     private var cameraOutputFile: File? = null
     private var pendingFileNotification: Triple<Uri, String, String>? = null
-    private var biometricPromptVisible = false
-    private var hasPassedInitialLock = false
-    private var shouldRelockOnResume = false
     private val callState = CallLifecycleState()
     private val callActive: Boolean get() = callState.isActive
     private var speakerSelected = true
@@ -99,7 +94,7 @@ class MainActivity : FragmentActivity() {
     private val screenCaptureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             screenShareRequestPending = false
-            if (!callActive || !isTrusted(Uri.parse(webView.url ?: ""))) {
+            if (!isTrusted(Uri.parse(webView.url ?: ""))) {
                 dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", "انتهت المكالمة أو غادرت الصفحة قبل منح الإذن").toString())
                 return@registerForActivityResult
             }
@@ -188,7 +183,6 @@ class MainActivity : FragmentActivity() {
             }
         }
         configureWebView(savedInstanceState)
-        showLocalLock()
         handleIntent(intent)
     }
 
@@ -608,25 +602,19 @@ class MainActivity : FragmentActivity() {
         if (screenShareRequestPending || ScreenCaptureService.isRunning) return
         if (!isTrusted(Uri.parse(webView.url ?: ""))) return
 
-        // The trusted web call UI sends this command only after WebRTC connects.
-        // Reconcile native state when a call-state event was missed or used
-        // another supported payload shape.
-        if (!callActive) startCallInfrastructure()
-        if (!callActive) {
-            dispatchNativeEvent(
-                "native-screen-share-failed",
-                JSONObject().put("message", "تعذر تهيئة خدمة المكالمة لمشاركة الشاشة").toString()
-            )
-            return
-        }
-
         screenShareRequestPending = true
         try {
+            val callService = Intent(this, CallForegroundService::class.java)
+                .setAction(CallForegroundService.ACTION_START)
+            ContextCompat.startForegroundService(this, callService)
             val manager = getSystemService(MediaProjectionManager::class.java)
             screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
         } catch (error: Exception) {
             screenShareRequestPending = false
-            dispatchNativeEvent("native-screen-share-failed", JSONObject().put("message", error.message ?: "تعذر طلب إذن مشاركة الشاشة").toString())
+            dispatchNativeEvent(
+                "native-screen-share-failed",
+                JSONObject().put("message", error.message ?: "تعذر بدء خدمة مشاركة الشاشة").toString()
+            )
         }
     }
 
@@ -637,42 +625,6 @@ class MainActivity : FragmentActivity() {
             if (pageLoaded) webView.evaluateJavascript("window.__nativeScreenShareStopped && window.__nativeScreenShareStopped();", null)
             else pendingNativeEvents["native-screen-share-stopped"] = "{}"
         }
-    }
-
-    private fun showLocalLock() {
-        if (biometricPromptVisible) return
-        val authenticators = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        } else {
-            // Android 10 and earlier cannot combine biometric and device-credential authenticators.
-            BiometricManager.Authenticators.BIOMETRIC_STRONG
-        }
-        if (BiometricManager.from(this).canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-            finish()
-            return
-        }
-        biometricPromptVisible = true
-        webView.visibility = View.INVISIBLE
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    biometricPromptVisible = false
-                    hasPassedInitialLock = true
-                    shouldRelockOnResume = false
-                    webView.visibility = View.VISIBLE
-                    installWebNativeCommands()
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    biometricPromptVisible = false
-                    if (!hasPassedInitialLock) finish()
-                }
-            })
-        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
-            .setTitle("قفل تطبيق إدارة الجودة الطبية")
-            .setSubtitle("تحقق من هويتك لفتح التطبيق")
-            .setAllowedAuthenticators(authenticators)
-            .build())
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -691,16 +643,6 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (hasPassedInitialLock) shouldRelockOnResume = true
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (hasPassedInitialLock && shouldRelockOnResume && !callActive) showLocalLock()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

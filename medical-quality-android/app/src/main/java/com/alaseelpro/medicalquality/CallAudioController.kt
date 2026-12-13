@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.util.Log
 
 /**
  * Owns communication routing for one active call. Routing changes never touch the WebRTC peer.
@@ -16,6 +17,8 @@ class CallAudioController(
     private val onRouteChanged: (Route) -> Unit = {}
 ) {
     enum class Route { SPEAKER, EARPIECE }
+
+    companion object { private const val TAG = "MedicalQualityAudio" }
 
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -56,8 +59,9 @@ class CallAudioController(
             @Suppress("DEPRECATION")
             audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
-        if (!focusGranted) return false
+        if (!focusGranted) { Log.d(TAG, "Audio focus request was not granted"); return false }
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        Log.d(TAG, "Entering MODE_IN_COMMUNICATION; sdk=${Build.VERSION.SDK_INT}")
         selectedRoute = Route.SPEAKER
         started = true
         registerDeviceCallback()
@@ -71,7 +75,8 @@ class CallAudioController(
 
     fun select(route: Route): Boolean {
         if (!started) return false
-        if (!applyRoute(route)) return false
+        if (!applyRoute(route)) { Log.d(TAG, "Route change failed: $route"); return false }
+        Log.d(TAG, "Communication route selected: $route; device=${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audioManager.communicationDevice?.type else "legacy"}")
         selectedRoute = route
         onRouteChanged(route)
         return true
@@ -84,8 +89,10 @@ class CallAudioController(
             val targetType = if (route == Route.SPEAKER)
                 AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
             val target = audioManager.availableCommunicationDevices.firstOrNull { it.type == targetType }
-                ?: return false
-            return audioManager.setCommunicationDevice(target)
+                ?: run { Log.d(TAG, "Requested communication device unavailable: $targetType"); return false }
+            val applied = audioManager.setCommunicationDevice(target)
+            Log.d(TAG, "setCommunicationDevice type=$targetType id=${target.id} applied=$applied")
+            return applied
         }
         @Suppress("DEPRECATION")
         run {
@@ -93,6 +100,7 @@ class CallAudioController(
                 return false
             }
             audioManager.isSpeakerphoneOn = route == Route.SPEAKER
+            Log.d(TAG, "Legacy speakerphone route applied: $route")
         }
         return true
     }
@@ -144,6 +152,7 @@ class CallAudioController(
             run { audioManager.isSpeakerphoneOn = previousSpeakerphone }
         }
         audioManager.mode = previousMode
+        Log.d(TAG, "Communication audio stopped; restored mode=$previousMode")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
             focusRequest = null
