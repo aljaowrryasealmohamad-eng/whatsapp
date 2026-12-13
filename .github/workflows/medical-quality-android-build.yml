@@ -5,12 +5,14 @@ on:
     branches:
       - "medical-quality-android/bootstrap"
       - "medical-quality-android/call-integration"
+      - "medical-quality-android/native-capabilities"
     paths:
       - "medical-quality-android/**"
       - ".github/workflows/medical-quality-android-build.yml"
   pull_request:
     branches:
       - "medical-quality-android/bootstrap"
+      - "medical-quality-android/call-integration"
     paths:
       - "medical-quality-android/**"
       - ".github/workflows/medical-quality-android-build.yml"
@@ -25,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and test Android debug APK
+    name: Test and build official Android package
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -50,18 +52,118 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Configure and verify permanent signing
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" && -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/medical-quality-release.jks"
+            STORE_PASSWORD="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            KEY_ALIAS="$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')"
+            KEY_PASSWORD="$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')"
+
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+
+            KEYSTORE_SIZE="$(wc -c < "$KEYSTORE_PATH" | tr -d '[:space:]')"
+            STORE_PASSWORD_LENGTH="$(printf '%s' "$STORE_PASSWORD" | wc -c | tr -d '[:space:]')"
+            KEY_PASSWORD_LENGTH="$(printf '%s' "$KEY_PASSWORD" | wc -c | tr -d '[:space:]')"
+            echo "Keystore file size: ${KEYSTORE_SIZE} bytes"
+            echo "Keystore password length: ${STORE_PASSWORD_LENGTH} characters"
+            echo "Private-key password length: ${KEY_PASSWORD_LENGTH} characters"
+
+            if [[ "$STORE_PASSWORD_LENGTH" != "48" ]]; then
+              echo "::error::ANDROID_KEYSTORE_PASSWORD length is not the expected 48 characters."
+              exit 1
+            fi
+            if [[ "$KEY_PASSWORD_LENGTH" != "48" ]]; then
+              echo "::error::ANDROID_KEY_PASSWORD length is not the expected 48 characters."
+              exit 1
+            fi
+
+            if [ "$KEY_PASSWORD" = "$STORE_PASSWORD" ]; then
+              echo "PASSWORDS_MATCH"
+            else
+              echo "PASSWORDS_MISMATCH"
+            fi
+
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+
+            TEMP_KEYSTORE_PATH="$RUNNER_TEMP/medical-quality-key-check.p12"
+            rm -f "$TEMP_KEYSTORE_PATH"
+            keytool -importkeystore -noprompt \
+              -srckeystore "$KEYSTORE_PATH" \
+              -srcstoretype JKS \
+              -srcstorepass "$STORE_PASSWORD" \
+              -srcalias "$KEY_ALIAS" \
+              -srckeypass "$KEY_PASSWORD" \
+              -destkeystore "$TEMP_KEYSTORE_PATH" \
+              -deststoretype PKCS12 \
+              -deststorepass "$STORE_PASSWORD" \
+              -destalias "$KEY_ALIAS"
+            keytool -list -keystore "$TEMP_KEYSTORE_PATH" -storetype PKCS12 -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+            rm -f "$TEMP_KEYSTORE_PATH"
+            echo "PRIVATE_KEY_PASSWORD_CHECK=PASSED"
+
+            {
+              echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+              echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Permanent signing secrets are not all configured; signing is disabled."
+          fi
       - name: Run unit tests
         working-directory: medical-quality-android
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Build debug APK
+      - name: Build official-ID debug APK
         working-directory: medical-quality-android
+        # Use the sanitized signing values exported by the verification step.
         run: gradle --no-daemon :app:assembleDebug
 
-      - name: Upload app-debug.apk
+      - name: Build signed release APK
+        if: steps.signing.outputs.has_signing == 'true'
+        working-directory: medical-quality-android
+        # Use the sanitized signing values exported by the verification step.
+        run: gradle --no-daemon :app:assembleRelease
+
+      # Never publish the temporary runner-debug-signed APK. This prevents a
+      # second reinstall when the permanent repository keystore is configured.
+      - name: Upload debug APK signed with the permanent key
+        if: steps.signing.outputs.has_signing == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: medical-quality-android-debug-apk
+          path: medical-quality-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed release APK
+        if: steps.signing.outputs.has_signing == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: medical-quality-android-release-apk
+          path: medical-quality-android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # Fallback for builds where the permanent signing key is not configured.
+      # This APK uses the runner's temporary Android debug key and is for testing only;
+      # it cannot update an installation signed with the permanent key.
+      - name: Upload debug test APK (temporary debug signing)
+        if: steps.signing.outputs.has_signing != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: medical-quality-android-debug-test-apk
           path: medical-quality-android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

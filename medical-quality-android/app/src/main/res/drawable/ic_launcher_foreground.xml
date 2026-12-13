@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- All artwork remains inside the centered 66dp safe zone (x/y 21..87). -->
+    <path
+        android:fillColor="#0F3D42"
+        android:pathData="M54,23 L81,32 L79,56 C77,71 66,81 54,86 C42,81 31,71 29,56 L27,32 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,29 L75,36 L73,55 C71,67 63,75 54,80 C45,75 37,67 35,55 L33,36 Z" />
+    <path
+        android:fillColor="#0F3D42"
+        android:pathData="M50,39 L58,39 L58,49 L68,49 L68,57 L58,57 L58,67 L50,67 L50,57 L40,57 L40,49 L50,49 Z" />
+    <path
+        android:fillColor="#C9A24B"
+        android:pathData="M39,71 L47,71 L52,66 L56,73 L62,68 L69,68 L69,73 L64,73 L56,81 L51,74 L49,76 L39,76 Z" />
+    <!-- Quality accreditation seal and check mark. -->
+    <path
+        android:fillColor="#C9A24B"
+        android:pathData="M73,23 L77,25 L82,25 L84,30 L87,34 L85,39 L86,44 L81,46 L77,50 L72,48 L67,49 L64,45 L60,43 L62,38 L60,34 L63,30 L64,25 L69,25 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,36 L70,33 L74,37 L81,30 L84,33 L74,44 Z" />
+</vector>
