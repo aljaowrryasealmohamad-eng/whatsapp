@@ -3,10 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val permanentStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
-val permanentStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-val permanentKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
-val permanentKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val permanentStorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()
+val permanentStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim()
+val permanentKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.trim()
+val permanentKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.trim()
 val hasPermanentSigning = !permanentStorePath.isNullOrBlank() &&
     !permanentStorePassword.isNullOrBlank() &&
     !permanentKeyAlias.isNullOrBlank() &&
