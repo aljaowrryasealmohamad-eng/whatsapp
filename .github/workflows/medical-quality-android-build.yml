@@ -52,7 +52,7 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Configure permanent signing (optional until repository secrets are added)
+      - name: Configure and verify permanent signing
         id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -60,15 +60,39 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/medical-quality-release.jks"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/medical-quality-release.jks" >> "$GITHUB_ENV"
+          set -euo pipefail
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" && -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/medical-quality-release.jks"
+            STORE_PASSWORD="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')"
+            KEY_ALIAS="$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')"
+            KEY_PASSWORD="$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n')"
+
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+
+            KEYSTORE_SIZE="$(wc -c < "$KEYSTORE_PATH" | tr -d '[:space:]')"
+            STORE_PASSWORD_LENGTH="$(printf '%s' "$STORE_PASSWORD" | wc -c | tr -d '[:space:]')"
+            echo "Keystore file size: ${KEYSTORE_SIZE} bytes"
+            echo "Keystore password length: ${STORE_PASSWORD_LENGTH} characters"
+
+            if [[ "$STORE_PASSWORD_LENGTH" != "48" ]]; then
+              echo "::error::ANDROID_KEYSTORE_PASSWORD length is not the expected 48 characters."
+              exit 1
+            fi
+
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+
+            {
+              echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+              echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
             echo "has_signing=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
-            echo "Permanent signing secrets are not all configured; building debug APK with runner debug key."
+            echo "Permanent signing secrets are not all configured; signing is disabled."
           fi
-
       - name: Run unit tests
         working-directory: medical-quality-android
         run: gradle --no-daemon :app:testDebugUnitTest
