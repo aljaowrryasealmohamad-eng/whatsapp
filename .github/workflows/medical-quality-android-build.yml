@@ -72,15 +72,43 @@ jobs:
 
             KEYSTORE_SIZE="$(wc -c < "$KEYSTORE_PATH" | tr -d '[:space:]')"
             STORE_PASSWORD_LENGTH="$(printf '%s' "$STORE_PASSWORD" | wc -c | tr -d '[:space:]')"
+            KEY_PASSWORD_LENGTH="$(printf '%s' "$KEY_PASSWORD" | wc -c | tr -d '[:space:]')"
             echo "Keystore file size: ${KEYSTORE_SIZE} bytes"
             echo "Keystore password length: ${STORE_PASSWORD_LENGTH} characters"
+            echo "Private-key password length: ${KEY_PASSWORD_LENGTH} characters"
 
             if [[ "$STORE_PASSWORD_LENGTH" != "48" ]]; then
               echo "::error::ANDROID_KEYSTORE_PASSWORD length is not the expected 48 characters."
               exit 1
             fi
+            if [[ "$KEY_PASSWORD_LENGTH" != "48" ]]; then
+              echo "::error::ANDROID_KEY_PASSWORD length is not the expected 48 characters."
+              exit 1
+            fi
+
+            if [ "$KEY_PASSWORD" = "$STORE_PASSWORD" ]; then
+              echo "PASSWORDS_MATCH"
+            else
+              echo "PASSWORDS_MISMATCH"
+            fi
 
             keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+
+            TEMP_KEYSTORE_PATH="$RUNNER_TEMP/medical-quality-key-check.p12"
+            rm -f "$TEMP_KEYSTORE_PATH"
+            keytool -importkeystore -noprompt \
+              -srckeystore "$KEYSTORE_PATH" \
+              -srcstoretype JKS \
+              -srcstorepass "$STORE_PASSWORD" \
+              -srcalias "$KEY_ALIAS" \
+              -srckeypass "$KEY_PASSWORD" \
+              -destkeystore "$TEMP_KEYSTORE_PATH" \
+              -deststoretype PKCS12 \
+              -deststorepass "$STORE_PASSWORD" \
+              -destalias "$KEY_ALIAS"
+            keytool -list -keystore "$TEMP_KEYSTORE_PATH" -storetype PKCS12 -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"
+            rm -f "$TEMP_KEYSTORE_PATH"
+            echo "PRIVATE_KEY_PASSWORD_CHECK=PASSED"
 
             {
               echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
