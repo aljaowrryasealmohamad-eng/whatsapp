@@ -56,6 +56,8 @@ class CallAudioController(
     }
 
     private fun applyRoute(route: Route): Boolean {
+        // Communication routing is required for both speaker and earpiece on modern Android.
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val targetType = if (route == Route.SPEAKER)
                 AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
