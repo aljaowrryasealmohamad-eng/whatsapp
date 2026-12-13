@@ -652,11 +652,7 @@ class MainActivity : FragmentActivity() {
                     hasPassedInitialLock = true
                     shouldRelockOnResume = false
                     webView.visibility = View.VISIBLE
-                    webView.evaluateJavascript(
-                        "window.AndroidBridge && (window.AndroidBridge.capabilities = {screenCapture:true});" +
-                            "window.dispatchEvent(new CustomEvent('native-container-ready', {detail:{platform:'android', capabilities:{screenCapture:true}}}));",
-                        null
-                    )
+                    installWebNativeCommands()
                 }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     biometricPromptVisible = false
