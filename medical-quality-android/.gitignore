@@ -1,0 +1,39 @@
+# Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# Local SDK configuration
+local.properties
+
+# Signing keys and credentials
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Generated Android files
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Kotlin
+.kotlin/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
